@@ -1,0 +1,62 @@
+name: BrainIsland
+options:
+  bundleIdPrefix: com.studioefi
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+targets:
+  BrainIsland:
+    type: application
+    platform: macOS
+    sources:
+      - path: BrainIsland
+      - path: docs/PROTOCOL.md
+        buildPhase: resources
+    info:
+      path: BrainIsland/Info.plist
+      properties:
+        CFBundleDisplayName: "המוח"
+        CFBundleName: "המוח"
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "10"
+        CFBundleDevelopmentRegion: he
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        NSAppleEventsUsageDescription: "המוח שולח את ההודעות שלך למוח דרך אפליקציית Messages"
+        NSHumanReadableCopyright: "Efi Yona"
+        NSServices:
+          - NSMenuItem:
+              default: "שלח למוח"
+            NSMessage: sendToBrain
+            NSPortName: BrainIsland
+            NSSendTypes:
+              - public.utf8-plain-text
+              - NSStringPboardType
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.studioefi.brainisland
+        PRODUCT_NAME: BrainIsland
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+  BrainIslandTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [BrainIslandTests]
+    dependencies:
+      - target: BrainIsland
+    settings:
+      base:
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  BrainIsland:
+    build:
+      targets:
+        BrainIsland: all
+        BrainIslandTests: [test]
+    test:
+      targets: [BrainIslandTests]
