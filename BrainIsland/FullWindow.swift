@@ -59,8 +59,12 @@ final class FullChatWindow: NSObject, NSWindowDelegate {
     NSApp.setActivationPolicy(.regular)
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
-    if settings { m.refreshChats() } else { m.focusTick += 1 }
+    if settings { m.refreshChats() } else { m.focusTick += 1; m.refreshClipboard() }
     Log.info("full window opened settings=\(settings)")
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) {
+    AppModel.shared.refreshClipboard()
   }
 
   func windowWillClose(_ notification: Notification) {

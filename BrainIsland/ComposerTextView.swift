@@ -9,6 +9,7 @@ struct ComposerTextView: NSViewRepresentable {
   var focusTick: Int
   var onSend: () -> Void
   var onKey: ((NSEvent) -> Bool)? = nil
+  var onPasteMedia: (() -> Bool)? = nil
 
   static let lineH: CGFloat = 18
   static let vPad: CGFloat = 8
@@ -40,6 +41,7 @@ struct ComposerTextView: NSViewRepresentable {
     tv.placeholder = placeholder
     tv.onSend = onSend
     tv.onKey = onKey
+    tv.onPasteMedia = onPasteMedia
     tv.string = text
     applyDirection(tv)
     scroll.documentView = tv
@@ -53,6 +55,7 @@ struct ComposerTextView: NSViewRepresentable {
     context.coordinator.parent = self
     tv.onSend = onSend
     tv.onKey = onKey
+    tv.onPasteMedia = onPasteMedia
     tv.placeholder = placeholder
     if tv.string != text { tv.string = text; applyDirection(tv) }
     if context.coordinator.lastFocus != focusTick {
@@ -108,7 +111,13 @@ struct ComposerTextView: NSViewRepresentable {
 final class SendTextView: NSTextView {
   var onSend: (() -> Void)?
   var onKey: ((NSEvent) -> Bool)?
+  var onPasteMedia: (() -> Bool)?
   var placeholder = "" { didSet { needsDisplay = true } }
+
+  override func paste(_ sender: Any?) {
+    if let onPasteMedia, onPasteMedia() { return }
+    super.paste(sender)
+  }
 
   override func keyDown(with e: NSEvent) {
     if let onKey, onKey(e) { return }

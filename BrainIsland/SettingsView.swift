@@ -211,6 +211,11 @@ struct HotkeyPage: View {
         Text("לחץ על השדה ואז על צירוף המקשים הרצוי. ברירת המחדל ⌥ Space. עובד מכל אפליקציה.").font(.system(size: 11.5)).foregroundStyle(L.sub)
       }
       SCard {
+        Text("קיצור הקלטה קולית").font(.system(size: 13, weight: .medium))
+        HotkeyRecorder(title: "קיצור", value: Binding(get: { model.prefs.voiceHotkey }, set: { model.prefs.voiceHotkey = $0; model.prefsChanged() }), defaultCombo: .none)
+        Text("פותח את האי ומתחיל הקלטה קולית מיד. לחיצה נוספת תוך כדי הקלטה עוצרת ושולחת למוח.").font(.system(size: 11.5)).foregroundStyle(L.sub)
+      }
+      SCard {
         Text("קיצור לשליחת טקסט מסומן מכל אפליקציה").font(.system(size: 13, weight: .medium))
         HotkeyRecorder(title: "קיצור", value: Binding(get: { model.prefs.selectionHotkey }, set: { model.prefs.selectionHotkey = $0; model.prefsChanged() }))
         Text("הטקסט המסומן נכנס לשדה הכתיבה כציטוט עם שם האפליקציה. שום דבר לא נשלח אוטומטית. דורש הרשאת ״נגישות״. אפשר גם דרך תפריט ״שירותים״ ← ״שלח למוח״.").font(.system(size: 11.5)).foregroundStyle(L.sub)

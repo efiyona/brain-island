@@ -21,11 +21,12 @@ targets:
         CFBundleDisplayName: "המוח"
         CFBundleName: "המוח"
         CFBundleShortVersionString: "1.1"
-        CFBundleVersion: "13"
+        CFBundleVersion: "14"
         CFBundleDevelopmentRegion: he
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
         NSAppleEventsUsageDescription: "המוח שולח את ההודעות שלך למוח דרך אפליקציית Messages"
+        NSMicrophoneUsageDescription: "המוח השני משתמש במיקרופון להקלטת הודעות קוליות"
         NSHumanReadableCopyright: "Efi Yona"
         NSServices:
           - NSMenuItem:

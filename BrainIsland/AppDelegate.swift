@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     applyHotkey()
     SelectionHotKey.shared.onPress = { [weak self] in self?.model.grabSelection() }
     SelectionHotKey.shared.register(comboForSetting(model.prefs.selectionHotkey))
+    VoiceHotKey.shared.onPress = { [weak self] in self?.model.toggleVoiceFromHotkey() }
+    VoiceHotKey.shared.register(comboForSetting(model.prefs.voiceHotkey))
     NSApp.servicesProvider = services
     NSUpdateDynamicServices()
     if model.settings.chatIdentifier.isEmpty || !model.health.dbOK {

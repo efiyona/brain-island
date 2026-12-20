@@ -7,6 +7,7 @@ import UserNotifications
 // MARK: preferences stored in separate keys (keeps the existing settings blob intact)
 struct Prefs: Equatable {
   var selectionHotkey: String = KeyCombo.none.encoded
+  var voiceHotkey: String = KeyCombo.none.encoded
   var brainName: String = "המוח"
   var soundOn: Bool = true
   var soundName: String = "Pop"
@@ -19,6 +20,7 @@ struct Prefs: Equatable {
   static func load(_ d: UserDefaults) -> Prefs {
     var p = Prefs()
     if let v = d.string(forKey: "bi.selectionHotkey") { p.selectionHotkey = v }
+    if let v = d.string(forKey: "bi.voiceHotkey") { p.voiceHotkey = v }
     if let v = d.string(forKey: "bi.brainName"), !v.isEmpty { p.brainName = v }
     if d.object(forKey: "bi.soundOn") != nil { p.soundOn = d.bool(forKey: "bi.soundOn") }
     if let v = d.string(forKey: "bi.soundName") { p.soundName = v }
@@ -31,6 +33,7 @@ struct Prefs: Equatable {
   }
   func save(_ d: UserDefaults) {
     d.set(selectionHotkey, forKey: "bi.selectionHotkey")
+    d.set(voiceHotkey, forKey: "bi.voiceHotkey")
     d.set(brainName, forKey: "bi.brainName")
     d.set(soundOn, forKey: "bi.soundOn")
     d.set(soundName, forKey: "bi.soundName")
@@ -136,15 +139,30 @@ final class SelectionHotKey {
   private var ref: EventHotKeyRef?
   private var installed = false
   var onPress: (() -> Void)?
+  func ensureHandler() {
+    guard !installed else { return }
+    var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+      var hk = EventHotKeyID()
+      GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+      if hk.id == 2 { DispatchQueue.main.async { SelectionHotKey.shared.onPress?() } }
+      else if hk.id == 3 { DispatchQueue.main.async { VoiceHotKey.shared.onPress?() } }
+      else { DispatchQueue.main.async { HotKeyManager.shared.onPress?() } }
+      return noErr
+    }, 1, &spec, nil, nil)
+    installed = true
+  }
   func register(_ c: KeyCombo) {
     if let r = ref { UnregisterEventHotKey(r); ref = nil }
     guard c != .none else { return }
-    if !installed {
+    ensureHandler()
+    if false {
       var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
       InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
         var hk = EventHotKeyID()
         GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
         if hk.id == 2 { DispatchQueue.main.async { SelectionHotKey.shared.onPress?() } }
+        else if hk.id == 3 { DispatchQueue.main.async { VoiceHotKey.shared.onPress?() } }
         else { DispatchQueue.main.async { HotKeyManager.shared.onPress?() } }
         return noErr
       }, 1, &spec, nil, nil)
@@ -153,6 +171,21 @@ final class SelectionHotKey {
     let id = EventHotKeyID(signature: OSType(0x42524E49), id: 2)
     let st = RegisterEventHotKey(c.keyCode, c.mods, id, GetApplicationEventTarget(), 0, &ref)
     Log.info("selection hotkey register status=\(st)")
+  }
+}
+
+final class VoiceHotKey {
+  static let shared = VoiceHotKey()
+  private var ref: EventHotKeyRef?
+  var onPress: (() -> Void)?
+  func register(_ c: KeyCombo) {
+    if let r = ref { UnregisterEventHotKey(r); ref = nil }
+    guard c != .none else { return }
+    // Ensure the shared Carbon hotkey handler is installed (SelectionHotKey installs it once for ids 1,2,3)
+    SelectionHotKey.shared.ensureHandler()
+    let id = EventHotKeyID(signature: OSType(0x42524E49), id: 3)
+    let st = RegisterEventHotKey(c.keyCode, c.mods, id, GetApplicationEventTarget(), 0, &ref)
+    Log.info("voice hotkey register status=\(st)")
   }
 }
 

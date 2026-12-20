@@ -9,11 +9,13 @@
 /* Begin PBXBuildFile section */
 		0095B682CB0E9EB873B14DCB /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1767A58CE9ADFF79054E330E /* main.swift */; };
 		037AEADDA8AEA57F683DE549 /* System.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8DF5A9604B5DA569CEB55C9 /* System.swift */; };
+		0A3DF9549D7DEDCE4C601FAB /* SmartClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1932BF5DE1FAE4A6408B2C6E /* SmartClipboard.swift */; };
 		0F8755CB98F81EC11FB2391B /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE34B11E0CFD10E2F4B6A03E /* Updater.swift */; };
 		254A44F77A7A1692E6A5BA6C /* SwipeReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 905CB37B5E34EC950A961628 /* SwipeReply.swift */; };
 		2CF8F383E10497C612B1AE37 /* IslandPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0364F3CEAB725BD14961D902 /* IslandPanel.swift */; };
 		33D099C92071F09E7FB5C100 /* IslandViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02785626962A2AA3C3616C6 /* IslandViews.swift */; };
 		44452830995D441589ABFCA2 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3147591072BDB8EF716A347D /* Protocol.swift */; };
+		46A13425C46DEFE459290554 /* VoiceRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28196A622F1621A605E212E4 /* VoiceRecorder.swift */; };
 		4EAC1CECC96C033A2F588C42 /* Log.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75A5949E998796352F27F697 /* Log.swift */; };
 		50F4FD65B35635AFC6C0111F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23C2A2EB9F24065115BBF979 /* AppDelegate.swift */; };
 		61A26FC403E1BD73D758FA05 /* TaskCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D29BBF299BB5A4AAE7D3F55B /* TaskCard.swift */; };
@@ -57,7 +59,9 @@
 		124FBDB0D47ED206D9F55FBA /* DebugChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugChannel.swift; sourceTree = "<group>"; };
 		13614D6A20CEC6FE3087D7C5 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1767A58CE9ADFF79054E330E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		1932BF5DE1FAE4A6408B2C6E /* SmartClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartClipboard.swift; sourceTree = "<group>"; };
 		23C2A2EB9F24065115BBF979 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		28196A622F1621A605E212E4 /* VoiceRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRecorder.swift; sourceTree = "<group>"; };
 		2C20D0E92A66C5E33F87D20E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		3147591072BDB8EF716A347D /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Protocol.swift; sourceTree = "<group>"; };
 		34393661C071E93B5DDA0584 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -150,12 +154,14 @@
 				3B959E9E7827B18AE12AEEAD /* Round3Views.swift */,
 				9276BD829DC1E60D627ECCD8 /* Sender.swift */,
 				13614D6A20CEC6FE3087D7C5 /* SettingsView.swift */,
+				1932BF5DE1FAE4A6408B2C6E /* SmartClipboard.swift */,
 				905CB37B5E34EC950A961628 /* SwipeReply.swift */,
 				C8DF5A9604B5DA569CEB55C9 /* System.swift */,
 				D29BBF299BB5A4AAE7D3F55B /* TaskCard.swift */,
 				9858802E68CFFD8EF5D31961 /* Theme.swift */,
 				638DC2D310FF2DCC493B6590 /* ThreadListView.swift */,
 				AE34B11E0CFD10E2F4B6A03E /* Updater.swift */,
+				28196A622F1621A605E212E4 /* VoiceRecorder.swift */,
 				6527FAE80E9C9B0D4860834B /* Widgets.swift */,
 				8D02DAF2149529CF9DFEA074 /* WidgetsExtra.swift */,
 				777E5FFED0A422CF902FD971 /* WidgetViews.swift */,
@@ -280,12 +286,14 @@
 				6702511C9E554A50A7F58200 /* Round3Views.swift in Sources */,
 				647555CA834726BCFB9CE427 /* Sender.swift in Sources */,
 				93EA497B813334D5ED4A5356 /* SettingsView.swift in Sources */,
+				0A3DF9549D7DEDCE4C601FAB /* SmartClipboard.swift in Sources */,
 				254A44F77A7A1692E6A5BA6C /* SwipeReply.swift in Sources */,
 				037AEADDA8AEA57F683DE549 /* System.swift in Sources */,
 				61A26FC403E1BD73D758FA05 /* TaskCard.swift in Sources */,
 				9CC75FF24556EB0737DACEB8 /* Theme.swift in Sources */,
 				C9C70772232519A7A7FA50BB /* ThreadListView.swift in Sources */,
 				0F8755CB98F81EC11FB2391B /* Updater.swift in Sources */,
+				46A13425C46DEFE459290554 /* VoiceRecorder.swift in Sources */,
 				D0D24E95C24D1F7E7C27125A /* WidgetViews.swift in Sources */,
 				8182B39D1BEE5E5A94522AA2 /* Widgets.swift in Sources */,
 				6C91D0430341B7AC1C3984C5 /* WidgetsExtra.swift in Sources */,

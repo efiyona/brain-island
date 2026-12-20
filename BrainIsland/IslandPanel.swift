@@ -112,11 +112,11 @@ final class IslandController {
     globalMove = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in
       Task { @MainActor in IslandController.current?.checkHover() }
     }
-    // Safety net: cheap cursor check 5x/s, only compares two points; catches missed mouse-moved events.
-    let t = Timer(timeInterval: 0.2, repeats: true) { _ in
+    // Safety net: cheap cursor check 2x/s, only compares two points; global/local mouseMoved handles instant hover.
+    let t = Timer(timeInterval: 0.5, repeats: true) { _ in
       Task { @MainActor in IslandController.current?.checkHover() }
     }
-    t.tolerance = 0.1
+    t.tolerance = 0.25
     RunLoop.main.add(t, forMode: .common)
     safetyTimer = t
     localClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { e in

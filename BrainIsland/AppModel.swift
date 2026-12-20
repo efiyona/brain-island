@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
@@ -159,6 +160,9 @@ final class AppModel: ObservableObject {
   @Published var draftFiles: [URL] = [] { didSet { defaults.set(draftFiles.map { $0.path }, forKey: "bi.draftFiles") } }
   @Published var dropTargeted = false
   @Published var focusTick = 0
+  @Published var clipboardItem: ClipboardSuggestion? = nil
+  let voice = VoiceRecorder()
+  private var voiceBag: AnyCancellable?
   @Published var lastPingMs: Int? = nil
   @Published var pingInFlight = false
   @Published var recentChats: [ChatInfo] = []
@@ -220,6 +224,7 @@ final class AppModel: ObservableObject {
     draftFiles = (defaults.stringArray(forKey: "bi.draftFiles") ?? []).filter { FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     handledIds = defaults.stringArray(forKey: "bi.handledIds") ?? []
     prefs = Prefs.load(defaults)
+    voiceBag = voice.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     loadThreads()
   }
 
@@ -709,6 +714,99 @@ final class AppModel: ObservableObject {
     Log.info("queued msg id=\(pid) len=\(text.count) files=\(files.count) delay=\(settings.sendDelay)s")
   }
 
+  // MARK: smart clipboard (on-demand only, 0% idle CPU)
+  func refreshClipboard() {
+    clipboardItem = SmartClipboard.shared.check()
+  }
+
+  func dismissClipboardSuggestion() {
+    SmartClipboard.shared.markConsumed()
+    withAnimation(.easeOut(duration: 0.15)) { clipboardItem = nil }
+  }
+
+  func applyClipboardSuggestion() {
+    guard let item = clipboardItem else { return }
+    SmartClipboard.shared.markConsumed()
+    withAnimation(.easeOut(duration: 0.15)) { clipboardItem = nil }
+    switch item {
+    case .files(let urls, _):
+      for u in urls where !draftFiles.contains(u) && fileOK(u) { draftFiles.append(u) }
+    case .image(let img, _):
+      if let u = SmartClipboard.shared.saveImageToTempPNG(img), !draftFiles.contains(u) && fileOK(u) {
+        draftFiles.append(u)
+      }
+    case .url(let s, _):
+      draft = draft.isEmpty ? s : (draft + " " + s)
+    }
+    focusTick += 1
+  }
+
+  func pasteFromClipboardIfMedia() -> Bool {
+    if let urls = SmartClipboard.shared.fileURLs(), !urls.isEmpty {
+      for u in urls where !draftFiles.contains(u) && fileOK(u) { draftFiles.append(u) }
+      SmartClipboard.shared.markConsumed()
+      clipboardItem = nil
+      return true
+    }
+    let pb = NSPasteboard.general
+    let hasPlainText = !(pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    if !hasPlainText, let img = SmartClipboard.shared.image(from: pb),
+       let u = SmartClipboard.shared.saveImageToTempPNG(img), fileOK(u) {
+      draftFiles.append(u)
+      SmartClipboard.shared.markConsumed()
+      clipboardItem = nil
+      return true
+    }
+    return false
+  }
+
+  // MARK: voice messages
+  func startVoiceRecording() {
+    voice.start { [weak self] err in self?.addSystem(err) }
+  }
+
+  func cancelVoiceRecording() {
+    voice.cancel()
+  }
+
+  func sendVoiceRecording() {
+    guard let url = voice.stopAndFinish() else { return }
+    guard target != nil else {
+      addSystem("קודם צריך לבחור את הצ׳אט של המוח בהגדרות")
+      settingsPage = .chat
+      onSettingsRequest?()
+      return
+    }
+    let pid = BIProtocol.newId()
+    let body = BIProtocol.fileLine(url)
+    let re = replyTo?.protoId
+    let tid = mainChat ? BIProtocol.generalThread : activeThread
+    var m = IslandMessage(id: "l-" + pid, protoId: pid, kind: .user, fromMe: true, type: "msg", text: "")
+    m.replyTo = re
+    m.category = tid
+    replyTo = nil
+    m.attachments = [Attachment(local: url)]
+    m.status = .queued
+    withAnimation(islandSpring) { messages.append(m) }
+    requestScrollToBottom()
+    enqueue(OutItem(key: pid, msgId: m.id, fullText: BIProtocol.build(id: pid, type: "msg", re: re, cat: tid == BIProtocol.generalThread ? nil : tid, body: body), files: [url],
+                    notBefore: Date(), label: "voice"))
+    Log.info("queued voice msg id=\(pid) file=\(url.lastPathComponent)")
+  }
+
+  func toggleVoiceFromHotkey() {
+    if voice.isRecording {
+      sendVoiceRecording()
+    } else {
+      if fullWindowOpen {
+        FullChatWindow.shared.show(settings: false)
+      } else {
+        openIslandForCompose(focus: false)
+      }
+      startVoiceRecording()
+    }
+  }
+
   func enqueue(_ item: OutItem) {
     queue.append(item)
     pumpQueue()
@@ -884,6 +982,7 @@ final class AppModel: ObservableObject {
   func prefsChanged() {
     prefs.save(defaults)
     SelectionHotKey.shared.register(comboForSetting(prefs.selectionHotkey))
+    VoiceHotKey.shared.register(comboForSetting(prefs.voiceHotkey))
   }
 
   // MARK: protocol update (only when Efi presses the button)
@@ -1040,6 +1139,7 @@ final class AppModel: ObservableObject {
       unread = 0
       onModeChange?()
     }
+    refreshClipboard()
     if focus { focusTick += 1; IslandController.current?.focusComposerSoon() }
     requestScrollToBottom()
   }
@@ -1052,6 +1152,7 @@ final class AppModel: ObservableObject {
       unread = 0
       onModeChange?()
     }
+    refreshClipboard()
     Log.info("opened by click/swipe (pinned hover view)")
     requestScrollToBottom()
   }
@@ -1076,9 +1177,10 @@ final class AppModel: ObservableObject {
         self.unread = 0
         self.onModeChange?()
         self.focusTick += 1
+        self.refreshClipboard()
         Log.d("hover expand -> focus composer")
         self.requestScrollToBottom()
-      } else if !inside, self.mode == .hover, !self.pinnedOpen, !self.dropTargeted, !self.modalOpen {
+      } else if !inside, self.mode == .hover, !self.pinnedOpen, !self.dropTargeted, !self.modalOpen, !self.voice.isRecording {
         // Hover-exit always collapses, even with typed text or attachments; the draft is kept.
         withAnimation(islandCollapseSpring) { self.mode = .collapsed }
         self.onModeChange?()

@@ -51,6 +51,7 @@ struct HotkeyRecorder: View {
   let title: String
   @Binding var value: String   // encoded combo or legacy preset id
   var allowNone = true
+  var defaultCombo: KeyCombo = .defaultOpen
   @State private var recording = false
   @State private var monitor: Any? = nil
 
@@ -71,7 +72,7 @@ struct HotkeyRecorder: View {
           .overlay(RoundedRectangle(cornerRadius: 7).stroke(recording ? Color.accentColor : Color.black.opacity(0.12)))
       }.buttonStyle(.plain)
       if allowNone { Button("נקה") { value = KeyCombo.none.encoded }.disabled(combo == .none) }
-      Button("ברירת מחדל") { value = KeyCombo.defaultOpen.encoded }
+      if defaultCombo != .none { Button("ברירת מחדל") { value = defaultCombo.encoded } }
     }
     .onDisappear { stop() }
   }

@@ -31,14 +31,8 @@ struct ContentHKey: PreferenceKey {
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-struct PillWidthKey: PreferenceKey {
-  static var defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { let n = nextValue(); if n > 0 { value = n } }
-}
-
 struct IslandRootView: View {
   @ObservedObject var model: AppModel
-  @State private var pillWidth: CGFloat = 0
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 0) {
@@ -69,7 +63,7 @@ struct IslandRootView: View {
     .padding(.top, 6)
     .padding(.horizontal, 12)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.settings.position == "left" ? .topLeading : (model.settings.position == "right" ? .topTrailing : .top))
-    .onPreferenceChange(IslandSizeKey.self) { s in if s.width > 20, s.height > 20 { model.islandSize = s } }
+    .onPreferenceChange(IslandSizeKey.self) { s in if s.width > 20, s.height > 20, s != model.islandSize { model.islandSize = s } }
     .environment(\.layoutDirection, .rightToLeft)
     .environment(\.colorScheme, .dark)
   }
@@ -78,7 +72,9 @@ struct IslandRootView: View {
 struct IslandContainer: View {
   @ObservedObject var model: AppModel
   @State private var smallSize: CGSize = .zero
-  @State private var bigSize: CGSize = .zero
+  @State private var bigSize: CGSize = CGSize(width: 430, height: 327)
+  @State private var mountCompact: Bool = false
+  @State private var unmountWork: DispatchWorkItem? = nil
   var morphSize: CGSize? {
     let t = model.mode == .collapsed ? smallSize : bigSize
     return t.width > 20 && t.height > 10 ? t : nil
@@ -88,7 +84,6 @@ struct IslandContainer: View {
     ZStack(alignment: .top) {
       // Both contents stay alive; only opacity/scale crossfade, so the glass container morphs continuously both ways.
       let collapsedShown = model.mode == .collapsed
-      let peeking = collapsedShown && model.peek != nil
       Group {
         if let p = model.peek {
           PeekPill(model: model, msg: p)
@@ -105,20 +100,32 @@ struct IslandContainer: View {
       .fixedSize()
       .background(GeometryReader { g in Color.clear.preference(key: SmallSizeKey.self, value: g.size) })
 
-      CompactIsland(model: model)
-        .opacity(collapsedShown ? 0 : 1)
-        .scaleEffect(collapsedShown ? 0.94 : 1, anchor: .top)
-        .allowsHitTesting(!collapsedShown)
-        .accessibilityHidden(collapsedShown)
-        .animation(collapsedShown ? .easeIn(duration: 0.09) : .easeOut(duration: 0.2).delay(0.05), value: collapsedShown)
-        .fixedSize()
-        .background(GeometryReader { g in Color.clear.preference(key: BigSizeKey.self, value: g.size) })
+      if mountCompact {
+        CompactIsland(model: model)
+          .opacity(collapsedShown ? 0 : 1)
+          .scaleEffect(collapsedShown ? 0.94 : 1, anchor: .top)
+          .allowsHitTesting(!collapsedShown)
+          .accessibilityHidden(collapsedShown)
+          .animation(collapsedShown ? .easeIn(duration: 0.09) : .easeOut(duration: 0.2).delay(0.05), value: collapsedShown)
+          .fixedSize()
+          .background(GeometryReader { g in Color.clear.preference(key: BigSizeKey.self, value: g.size) })
+      }
     }
     .frame(width: morphSize?.width, height: morphSize?.height, alignment: .top)
-    .onPreferenceChange(SmallSizeKey.self) { smallSize = $0 }
-    .onPreferenceChange(BigSizeKey.self) { bigSize = $0 }
+    .onPreferenceChange(SmallSizeKey.self) { if $0 != smallSize { smallSize = $0 } }
+    .onPreferenceChange(BigSizeKey.self) { if $0 != bigSize { bigSize = $0 } }
     .animation(model.mode == .collapsed ? islandCollapseSpring : islandSpring, value: model.mode)
-    .background(GeometryReader { g in Color.clear.preference(key: PillWidthKey.self, value: model.mode == .collapsed ? g.size.width : 0) })
+    .onAppear { mountCompact = model.mode != .collapsed }
+    .onChange(of: model.mode) { _, m in
+      unmountWork?.cancel(); unmountWork = nil
+      if m != .collapsed {
+        mountCompact = true
+      } else {
+        let w = DispatchWorkItem { mountCompact = false }
+        unmountWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+      }
+    }
     .background(GlassBackground(radius: model.mode == .collapsed ? 21 : 22).clipShape(shape))
     .background(shape.fill(P.island.opacity(0.28)))
     .overlay(shape.stroke(model.dropTargeted ? P.accent.opacity(0.9) : (model.popUrgent && model.peek != nil ? St.timeout.opacity(0.8) : P.border), lineWidth: model.dropTargeted || (model.popUrgent && model.peek != nil) ? 1.5 : 1))
@@ -488,7 +495,7 @@ struct CompactIsland: View {
       } else {
         ScrollViewReader { proxy in
           ScrollView(.vertical, showsIndicators: true) {
-            VStack(spacing: 10) {
+            LazyVStack(spacing: 10) {
               ForEach(model.chatMessages) { m in
                 SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }.id(m.id)
               }
@@ -568,7 +575,7 @@ struct ExpandedIsland: View {
       } else {
         ScrollViewReader { proxy in
           ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 12) {
+            LazyVStack(spacing: 12) {
               ForEach(model.chatMessages) { m in
                 SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }
                   .id(m.id)
@@ -723,21 +730,81 @@ struct Composer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      HStack(spacing: 8) {
-        IconButton(icon: "paperclip", help: "צרף קובץ (עד 100MB)") { model.pickDraftFiles() }
-        IconButton(icon: "camera.viewfinder", help: "צלם את כל המסך וצרף להודעה") { model.captureScreenshot() }
-        ComposerTextView(text: $model.draft, height: $composerH, placeholder: "כתוב ל" + model.brainName + "…", focusTick: model.focusTick,
-                         onSend: { model.sendDraft() }, onKey: { e in model.handleNavKey(e) })
-          .frame(height: composerH)
-          .padding(.horizontal, 4)
-          .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.surface))
-          .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(P.border, lineWidth: 1))
-        Button { model.sendDraft() } label: {
-          Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
-            .frame(width: 30, height: 30).background(Circle().fill(canSend ? P.accent : P.surface2))
+      if let clip = model.clipboardItem, !model.voice.isRecording {
+        HStack(spacing: 8) {
+          Button { model.applyClipboardSuggestion() } label: {
+            HStack(spacing: 6) {
+              if case .image(let img, _) = clip {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                  .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 4))
+              } else {
+                Image(systemName: clip.icon).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.accent)
+              }
+              Text(clip.label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.text).lineLimit(1)
+            }
+          }
+          .buttonStyle(.plain)
+          Spacer(minLength: 4)
+          Button { model.dismissClipboardSuggestion() } label: {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.sub)
+              .frame(width: 18, height: 18)
+          }
+          .buttonStyle(.plain)
+          .help("סגור")
         }
-        .buttonStyle(.plain)
-        .disabled(!canSend)
+        .padding(.horizontal, 9).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.accentSoft))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(P.accent.opacity(0.35), lineWidth: 1))
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+      }
+      if model.voice.isRecording {
+        HStack(spacing: 8) {
+          Button { model.cancelVoiceRecording() } label: {
+            Image(systemName: "trash").font(.system(size: 12.5, weight: .medium)).foregroundStyle(St.failed)
+              .frame(width: 28, height: 28).background(Circle().fill(St.failed.opacity(0.14)))
+          }
+          .buttonStyle(.plain)
+          .help("בטל הקלטה")
+          HStack(spacing: 2.5) {
+            ForEach(model.voice.levels.indices, id: \.self) { i in
+              Capsule()
+                .fill(P.accent)
+                .frame(width: 2.5, height: max(4, model.voice.levels[i] * 20))
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .center)
+          .frame(height: 22)
+          Text(model.voice.formattedElapsed)
+            .font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundStyle(P.text)
+          Button { model.sendVoiceRecording() } label: {
+            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+              .frame(width: 30, height: 30).background(Circle().fill(P.accent))
+          }
+          .buttonStyle(.plain)
+          .help("שלח הודעה קולית")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(P.accent.opacity(0.5), lineWidth: 1))
+      } else {
+        HStack(spacing: 8) {
+          IconButton(icon: "paperclip", help: "צרף קובץ (עד 100MB)") { model.pickDraftFiles() }
+          IconButton(icon: "camera.viewfinder", help: "צלם את כל המסך וצרף להודעה") { model.captureScreenshot() }
+          ComposerTextView(text: $model.draft, height: $composerH, placeholder: "כתוב ל" + model.brainName + "…", focusTick: model.focusTick,
+                           onSend: { model.sendDraft() }, onKey: { e in model.handleNavKey(e) },
+                           onPasteMedia: { model.pasteFromClipboardIfMedia() })
+            .frame(height: composerH)
+            .padding(.horizontal, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.surface))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(P.border, lineWidth: 1))
+          IconButton(icon: "mic.fill", help: "הקלט הודעה קולית") { model.startVoiceRecording() }
+          Button { model.sendDraft() } label: {
+            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+              .frame(width: 30, height: 30).background(Circle().fill(canSend ? P.accent : P.surface2))
+          }
+          .buttonStyle(.plain)
+          .disabled(!canSend)
+        }
       }
     }
 

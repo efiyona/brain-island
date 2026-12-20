@@ -126,17 +126,13 @@ struct BrainGlyph: View {
   var body: some View {
     let m = mood
     ZStack(alignment: .center) {
-      Circle().fill(P.surface2)
-      Circle().stroke(m == .thinking ? St.waiting.opacity(0.55) : P.borderStrong, lineWidth: 1)
+      Circle().fill(m == .thinking ? St.waiting.opacity(0.18) : P.surface2)
+      Circle().stroke(m == .thinking ? St.waiting.opacity(0.75) : (m == .sending ? P.accent.opacity(0.65) : P.borderStrong), lineWidth: m == .thinking ? 1.5 : 1)
       Image(systemName: "brain")
         .font(.system(size: size * 0.52, weight: .medium))
         .foregroundStyle(tint)
-        .symbolEffect(.variableColor.iterative.reversing, options: .repeating, isActive: m == .thinking)
-        .symbolEffect(.pulse, options: .repeating, isActive: m == .sending)
-        .symbolEffect(.pulse, value: replyFlash)
-        .symbolEffect(.pulse, value: errorFlash)
-        .shadow(color: m == .thinking ? St.waiting.opacity(0.7) : .clear, radius: 3)
     }
+    .animation(.easeInOut(duration: 0.25), value: m)
     .frame(width: size, height: size)
     .onAppear { lastUnread = model?.unread ?? 0 }
     .onChange(of: mood) { old, new in
@@ -155,11 +151,8 @@ struct PulseDot: View {
   var color: Color
   var pulse: Bool = false
   var size: CGFloat = 7
-  @State private var on = false
   var body: some View {
     Circle().fill(color).frame(width: size, height: size)
-      .opacity(pulse ? (on ? 1 : 0.35) : 1)
-      .onAppear { if pulse { withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { on = true } } }
   }
 }
 
