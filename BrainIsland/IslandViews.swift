@@ -14,6 +14,39 @@ import UniformTypeIdentifiers
   }
 }
 
+
+/// Build 23: top of the rendered chat window. Appearing (LazyVStack creates it only when scrolled near the top)
+/// loads the next 20 older messages, keeping the previously-first message anchored; the button is a manual fallback.
+struct LoadOlderHeader: View {
+  @ObservedObject var model: AppModel
+  let proxy: ScrollViewProxy
+  /// Becomes true shortly after the chat opens; an appearance before that is the initial layout, not a scroll to the top.
+  @State private var ready = false
+  func load() {
+    guard model.olderChatCount > 0, let anchor = model.pagedChatMessages.first?.id else { return }
+    var t = Transaction(); t.disablesAnimations = true
+    withTransaction(t) { model.loadOlderChat() }
+    DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(anchor, anchor: .top) }
+  }
+  var body: some View {
+    Button { load() } label: {
+      Text("טען עוד הודעות (\(model.olderChatCount) קודמות)")
+        .font(.system(size: 11, weight: .medium)).foregroundStyle(P.sub)
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(Capsule().fill(P.surface2))
+    }
+    .buttonStyle(.plain)
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 2)
+    .onAppear { if ready { load() } }
+    .task {
+      try? await Task.sleep(nanoseconds: 600_000_000)
+      ready = true
+    }
+  }
+}
+
 struct IslandSizeKey: PreferenceKey {
   static var defaultValue: CGSize = .zero
   static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -524,7 +557,8 @@ struct CompactIsland: View {
         ScrollViewReader { proxy in
           ScrollView(.vertical, showsIndicators: true) {
             LazyVStack(spacing: 10) {
-              ForEach(model.chatMessages) { m in
+              if model.olderChatCount > 0 { LoadOlderHeader(model: model, proxy: proxy) }
+              ForEach(model.pagedChatMessages) { m in
                 SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }.id(m.id)
               }
               Color.clear.frame(height: 1).id("compact-bottom")
@@ -604,7 +638,8 @@ struct ExpandedIsland: View {
         ScrollViewReader { proxy in
           ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(spacing: 12) {
-              ForEach(model.chatMessages) { m in
+              if model.olderChatCount > 0 { LoadOlderHeader(model: model, proxy: proxy) }
+              ForEach(model.pagedChatMessages) { m in
                 SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }
                   .id(m.id)
                   .overlay(RoundedRectangle(cornerRadius: 14).stroke(model.focusedBubble == m.id ? P.accent.opacity(0.8) : .clear, lineWidth: 1.5))

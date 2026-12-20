@@ -87,7 +87,7 @@ extension AppModel {
     if replyTo != nil { replyTo = nil; return }
     if replyTask != nil { replyTask = nil; return }
     if focusedBubble != nil { focusedBubble = nil; return }
-    if threadScreen { withAnimation(islandSpring) { threadScreen = false; mainChat = true }; return }
+    if threadScreen { resetChatWindow(); withAnimation(islandSpring) { threadScreen = false; mainChat = true }; return }
     if !mainChat { showThreadList(); return }
     if mode == .hover { pinnedOpen = false }
     collapse()
@@ -98,6 +98,7 @@ extension AppModel {
     guard !list.isEmpty else { return }
     let idx = focusedBubble.flatMap { f in list.firstIndex { $0.id == f } } ?? list.count
     let n = min(max(idx + delta, 0), list.count - 1)
+    ensureChatVisible(list[n].id)
     withAnimation(islandSpring) { focusedBubble = list[n].id }
   }
 

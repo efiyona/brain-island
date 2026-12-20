@@ -63,7 +63,10 @@ final class AppModel: ObservableObject {
 
   @Published var messages: [IslandMessage] = []
   @Published var widgetState: [String: [String: JSON]] = [:]
-  @Published var mode: IslandMode = .collapsed
+  @Published var mode: IslandMode = .collapsed {
+    // Build 23: collapsing resets the rendered chat window back to the last 8 messages.
+    didSet { if mode == .collapsed && oldValue != .collapsed { chatWindowLimit = Self.chatInitialWindow } }
+  }
   @Published var peek: IslandMessage? = nil
   @Published var islandSize: CGSize = CGSize(width: 150, height: 38)
   @Published var health = Health()
@@ -102,6 +105,29 @@ final class AppModel: ObservableObject {
     return threads[c] == nil ? BIProtocol.generalThread : c
   }
   var threadMessages: [IslandMessage] { mainChat ? visibleMessages : visibleMessages.filter { threadOf($0) == activeThread } }
+  // MARK: Build 23 chat pagination (only limits what the chat views render; all messages stay loaded)
+  static let chatInitialWindow = 8
+  static let chatPageSize = 20
+  @Published var chatWindowLimit = AppModel.chatInitialWindow
+  /// Messages rendered in the chat: the newest chatWindowLimit messages of chatMessages.
+  var pagedChatMessages: [IslandMessage] {
+    let all = chatMessages
+    return all.count <= chatWindowLimit ? all : Array(all.suffix(chatWindowLimit))
+  }
+  var olderChatCount: Int { max(0, chatMessages.count - chatWindowLimit) }
+  func loadOlderChat() {
+    guard olderChatCount > 0 else { return }
+    chatWindowLimit += Self.chatPageSize
+  }
+  func resetChatWindow() { if chatWindowLimit != Self.chatInitialWindow { chatWindowLimit = Self.chatInitialWindow } }
+  /// Makes sure a message (e.g. reached by keyboard focus) is inside the rendered window.
+  func ensureChatVisible(_ id: String) {
+    let all = chatMessages
+    guard let idx = all.firstIndex(where: { $0.id == id }) else { return }
+    let needed = all.count - idx
+    if needed > chatWindowLimit { chatWindowLimit = needed + 2 }
+  }
+
   var chatMessages: [IslandMessage] {
     let q = searchText.trimmingCharacters(in: .whitespaces)
     guard searchActive, !q.isEmpty else { return threadMessages }
@@ -143,7 +169,7 @@ final class AppModel: ObservableObject {
     guard let m = visibleMessages.last(where: { threadOf($0) == id && $0.kind != .system }) ?? visibleMessages.last(where: { threadOf($0) == id }) else { return "" }
     return (m.kind == .user ? "אתה: " : "") + previewText(m)
   }
-  func showThreadList() { withAnimation(islandSpring) { threadScreen = true; mainChat = false } }
+  func showThreadList() { resetChatWindow(); withAnimation(islandSpring) { threadScreen = true; mainChat = false } }
   /// Archiving a thread also clears its unread badge.
   func archiveThread(_ id: String) {
     guard let t = threads[id], !t.permanent else { return }
@@ -249,6 +275,7 @@ final class AppModel: ObservableObject {
     defaults.set(pinnedThreads, forKey: "bi.pinned")
   }
   func openThread(_ id: String) {
+    resetChatWindow()
     activeThread = id
     threadScreen = false
     mainChat = false
@@ -1049,6 +1076,7 @@ final class AppModel: ObservableObject {
     let head = source.isEmpty ? "" : "(מתוך \(source))\n"
     draft = (draft.isEmpty ? "" : draft + "\n") + head + quoted + "\n"
     threadScreen = false
+    resetChatWindow()
     mainChat = true
     openIslandForCompose()
     Log.info("selection prefilled len=\(text.count)")
@@ -1150,6 +1178,7 @@ final class AppModel: ObservableObject {
   private func expandLegacyUnused(focus: Bool = true) {
     if mode != .expanded {
       threadScreen = false
+      resetChatWindow()
       mainChat = true
     }
     pinnedOpen = false
