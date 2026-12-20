@@ -28,8 +28,8 @@ struct ComposerTextView: NSViewRepresentable {
     tv.isRichText = false
     tv.drawsBackground = false
     tv.font = .systemFont(ofSize: 13.5)
-    tv.textColor = NSColor.white.withAlphaComponent(0.92)
-    tv.insertionPointColor = .white
+    tv.textColor = .labelColor
+    tv.insertionPointColor = .labelColor
     tv.isVerticallyResizable = true
     tv.isHorizontallyResizable = false
     tv.textContainerInset = NSSize(width: 6, height: Self.vPad)
@@ -119,7 +119,7 @@ final class SendTextView: NSTextView {
     super.draw(dirtyRect)
     if string.isEmpty, !placeholder.isEmpty {
       let rtl = ComposerTextView.isRTL(placeholder)
-      let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.white.withAlphaComponent(0.38), .font: NSFont.systemFont(ofSize: 13.5)]
+      let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.placeholderTextColor, .font: NSFont.systemFont(ofSize: 13.5)]
       let size = (placeholder as NSString).size(withAttributes: attrs)
       let x = rtl ? bounds.width - size.width - 11 : 11
       (placeholder as NSString).draw(at: NSPoint(x: x, y: textContainerInset.height), withAttributes: attrs)

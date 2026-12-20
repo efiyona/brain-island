@@ -2,12 +2,12 @@ import SwiftUI
 import AppKit
 
 private enum L {
-  static let bg = Color(hex: 0xF8F8F9)
-  static let side = Color(hex: 0xF0F0F2)
-  static let card = Color.white
-  static let line = Color.black.opacity(0.09)
-  static let text = Color.black.opacity(0.85)
-  static let sub = Color.black.opacity(0.5)
+  static let bg = P.windowBG
+  static let side = P.fill(0.04)
+  static let card = P.surface
+  static let line = P.border
+  static let text = P.text
+  static let sub = P.sub
 }
 
 struct SCard<Content: View>: View {
@@ -44,9 +44,7 @@ struct SettingsView: View {
       }
       .background(L.bg)
     }
-    .frame(width: 800, height: 640)
     .environment(\.layoutDirection, .rightToLeft)
-    .environment(\.colorScheme, .light)
     .foregroundStyle(L.text)
     .tint(P.accent)
   }
@@ -54,7 +52,7 @@ struct SettingsView: View {
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 8) {
-        Image(systemName: "brain").font(.system(size: 14)).frame(width: 26, height: 26).background(Circle().fill(Color.black.opacity(0.06)))
+        Image(systemName: "brain").font(.system(size: 14)).frame(width: 26, height: 26).background(Circle().fill(P.fill(0.06)))
         Text(model.brainName).font(.system(size: 15, weight: .semibold))
         Circle().fill(model.health.color).frame(width: 7, height: 7)
         if model.protoUpdatePending { Circle().fill(St.timeout).frame(width: 7, height: 7).help("יש גרסת פרוטוקול חדשה") }
@@ -67,7 +65,7 @@ struct SettingsView: View {
             Spacer()
           }
           .padding(.horizontal, 10).padding(.vertical, 6)
-          .background(RoundedRectangle(cornerRadius: 7).fill(model.settingsPage == p ? Color.black.opacity(0.07) : Color.clear))
+          .background(RoundedRectangle(cornerRadius: 7).fill(model.settingsPage == p ? P.fill(0.07) : Color.clear))
           .contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
@@ -194,7 +192,7 @@ struct ChatPage: View {
         Text("\(c.count) הודעות" + (c.lastDate.map { " · " + timeString($0) } ?? "")).font(.system(size: 11.5)).foregroundStyle(L.sub)
       }
       Spacer()
-      Image(systemName: sel ? "checkmark.circle.fill" : "circle").font(.system(size: 16)).foregroundStyle(sel ? P.accent : Color.black.opacity(0.2))
+      Image(systemName: sel ? "checkmark.circle.fill" : "circle").font(.system(size: 16)).foregroundStyle(sel ? P.accent : P.fill(0.2))
     }
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(sel ? P.accent.opacity(0.06) : Color.clear)
@@ -232,7 +230,7 @@ struct HotkeyPage: View {
           Text("שמאל").tag("left")
         }
         .pickerStyle(.segmented).labelsHidden().frame(width: 260)
-        Button("הצג את האי עכשיו") { model.expand() }
+        Button("הצג את האי עכשיו") { model.openIslandForCompose() }
       }
     }
   }
@@ -405,7 +403,7 @@ struct ProtocolPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 220)
-        .padding(8).background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.04)))
+        .padding(8).background(RoundedRectangle(cornerRadius: 6).fill(P.fill(0.04)))
       }
       SCard {
         HStack {
@@ -423,7 +421,7 @@ struct ProtocolPage: View {
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.05)))
+            .background(Capsule().fill(P.fill(0.05)))
           }
         }
       }
@@ -466,7 +464,7 @@ struct LogPage: View {
           .environment(\.layoutDirection, .leftToRight)
         }
         .frame(height: 430)
-        .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+        .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(L.card))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(L.line))
         .onAppear { proxy.scrollTo(lines.last?.id, anchor: .bottom) }
         .onChange(of: log.lines.count) { _, _ in proxy.scrollTo(lines.last?.id, anchor: .bottom) }

@@ -55,7 +55,7 @@ struct ActionTray: View {
       .frame(maxHeight: model.trayExpanded ? 330 : 260)
     }
     .padding(10)
-    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.035)))
+    .background(RoundedRectangle(cornerRadius: 12).fill(P.fill(0.035)))
     .overlay(RoundedRectangle(cornerRadius: 12).stroke(St.timeout.opacity(0.3)))
     .animation(islandSpring, value: items.map { $0.id })
   }
@@ -137,7 +137,7 @@ struct KeyboardCatcher: NSViewRepresentable {
         if handled { return nil }
       }
       if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "f" {
-        MainActor.assumeIsolated { model.searchActive = true; if model.mode != .expanded { model.expand() } }
+        MainActor.assumeIsolated { model.searchActive = true; if model.mode != .hover { model.openIslandForCompose(focus: false) } }
         return nil
       }
       return e

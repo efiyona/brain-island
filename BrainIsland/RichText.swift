@@ -126,7 +126,7 @@ struct CodeBlock: View {
       }
       .environment(\.layoutDirection, .leftToRight)
     }
-    .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.28)))
+    .background(RoundedRectangle(cornerRadius: 8).fill(P.codeFill))
     .overlay(RoundedRectangle(cornerRadius: 8).stroke(P.border))
   }
 }
@@ -143,7 +143,7 @@ struct MDTable: View {
               .frame(maxWidth: .infinity, alignment: .leading)
           }
         }
-        .background(r == 0 ? Color.white.opacity(0.06) : (r % 2 == 0 ? Color.white.opacity(0.025) : Color.clear))
+        .background(r == 0 ? P.fill(0.06) : (r % 2 == 0 ? P.fill(0.025) : Color.clear))
       }
     }
     .overlay(RoundedRectangle(cornerRadius: 8).stroke(P.border))
@@ -205,7 +205,7 @@ struct LinkPreviewCard: View {
         Spacer(minLength: 0)
       }
       .padding(8)
-      .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
+      .background(RoundedRectangle(cornerRadius: 10).fill(P.fill(0.04)))
       .overlay(RoundedRectangle(cornerRadius: 10).stroke(P.border))
       .contentShape(Rectangle())
     }

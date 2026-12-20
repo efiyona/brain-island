@@ -44,7 +44,7 @@ struct ApproveWidget: View {
           .scrollContentBackground(.hidden)
           .frame(minHeight: 70, maxHeight: 160)
           .padding(6)
-          .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+          .background(RoundedRectangle(cornerRadius: 8).fill(P.fill(0.06)))
           .overlay(RoundedRectangle(cornerRadius: 8).stroke(P.accent.opacity(0.6)))
       } else {
         Text(sentText)
@@ -53,7 +53,7 @@ struct ApproveWidget: View {
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(10)
-          .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
+          .background(RoundedRectangle(cornerRadius: 8).fill(P.fill(0.05)))
           .overlay(RoundedRectangle(cornerRadius: 8).stroke(P.border))
       }
       if c.done {
@@ -113,7 +113,7 @@ struct SlotsWidget: View {
             }
             .font(.system(size: 12.5))
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8).fill(sel == i ? P.accent.opacity(0.15) : Color.white.opacity(0.04)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(sel == i ? P.accent.opacity(0.15) : P.fill(0.04)))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(sel == i ? P.accent.opacity(0.7) : P.border))
             .opacity(c.done && sel != i ? 0.45 : 1)
             .contentShape(Rectangle())

@@ -128,6 +128,9 @@ final class DebugChannel {
         c.trackScroll(dx: 0, dy: -30, location: wp, began: true, ended: true)
       }
       Log.info("debug cmd \(cmd) mode=\(AppModel.shared.mode)")
+    case "settings": FullChatWindow.shared.show(settings: true)
+    case "closeFull": FullChatWindow.shared.window?.close()
+    case "hoverpin": m.openIslandForCompose()
     case "dump": dump()
     default: Log.warn("debug cmd unknown")
     }

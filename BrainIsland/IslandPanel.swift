@@ -80,7 +80,7 @@ final class IslandController {
     panel.hidesOnDeactivate = false
     panel.isMovable = false
     panel.acceptsMouseMovedEvents = true
-    panel.becomesKeyOnlyIfNeeded = true
+    panel.becomesKeyOnlyIfNeeded = false
     host = IslandHostingView(rootView: IslandRootView(model: model))
     host.wantsLayer = true
     host.registerForDraggedTypes([.fileURL, .png, .tiff])
@@ -98,7 +98,8 @@ final class IslandController {
     clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
       Task { @MainActor in
         let m = AppModel.shared
-        guard m.mode == .expanded || (m.mode == .hover && m.pinnedOpen), !m.modalOpen, m.draft.isEmpty, m.draftFiles.isEmpty else { return }
+        // outside click closes a pinned hover island (draft is kept in the persistent draft)
+        guard m.mode == .hover && m.pinnedOpen, !m.modalOpen else { return }
         m.collapse()
       }
     }
@@ -138,6 +139,15 @@ final class IslandController {
       }
       return e
     }
+    editMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { e in
+      var handled = false
+      MainActor.assumeIsolated {
+        guard let c = IslandController.current, let w = e.window else { return }
+        guard w === c.panel || w === FullChatWindow.shared.window else { return }
+        handled = c.handleEditShortcut(e)
+      }
+      return handled ? nil : e
+    }
     localMove = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { e in
       Task { @MainActor in IslandController.current?.checkHover() }
       return e
@@ -149,6 +159,7 @@ final class IslandController {
   static weak var current: IslandController?
   private var safetyTimer: Timer?
   private var localClick: Any?
+  private var editMonitor: Any?
   private var scrollMonitor: Any?
   private var downPoint: NSPoint?
   private var downMode: IslandMode?
@@ -240,7 +251,8 @@ final class IslandController {
   /// Trackpad swipe (two-finger scroll) on the collapsed/hover island opens the full chat.
   func trackScroll(dx: CGFloat, dy: CGFloat, location: NSPoint, began: Bool, ended: Bool) {
     if began { scrollAccum = 0 }
-    guard model.mode == .collapsed || model.mode == .hover else { scrollAccum = 0; return }
+    // only a swipe on the collapsed pill opens; scrolling inside the expanded island must scroll the chat
+    guard model.mode == .collapsed else { scrollAccum = 0; return }
     guard islandRectInHost().insetBy(dx: -8, dy: -8).contains(host.convert(location, from: nil)) else { return }
     scrollAccum += abs(dy) >= abs(dx) ? dy : dx
     if abs(scrollAccum) > 24 {
@@ -252,6 +264,50 @@ final class IslandController {
   }
 
   func islandScreenRectForDebug() -> CGRect { islandScreenRect() }
+
+  func resignIslandKey() {
+    // Never orderOut/orderFront here: that made the island blink out for a frame during collapse.
+    guard panel.isKeyWindow else { return }
+    panel.makeFirstResponder(nil)
+    KeyReturn.resign(panel)
+  }
+
+  func setIslandHidden(_ hidden: Bool) {
+    if hidden { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+  }
+
+  func focusComposerSoon() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+      guard let self, self.model.mode == .hover, !self.model.fullWindowOpen else { return }
+      self.panel.makeKey()
+      if let tv = Self.findTextView(self.host) { self.panel.makeFirstResponder(tv) }
+    }
+  }
+
+  static func findTextView(_ v: NSView) -> NSTextView? {
+    if let t = v as? NSTextView { return t }
+    for c in v.subviews { if let t = findTextView(c) { return t } }
+    return nil
+  }
+
+  /// Standard edit shortcuts by physical key code, so they work with the Hebrew layout too.
+  func handleEditShortcut(_ e: NSEvent) -> Bool {
+    guard e.modifierFlags.contains(.command), !e.modifierFlags.contains(.option), !e.modifierFlags.contains(.control) else { return false }
+    let shift = e.modifierFlags.contains(.shift)
+    let sel: Selector?
+    switch e.keyCode {
+    case 0: sel = shift ? nil : #selector(NSText.selectAll(_:))
+    case 8: sel = #selector(NSText.copy(_:))
+    case 9: sel = #selector(NSText.paste(_:))
+    case 7: sel = #selector(NSText.cut(_:))
+    case 6: sel = shift ? Selector(("redo:")) : Selector(("undo:"))
+    default: sel = nil
+    }
+    guard let sel else { return false }
+    let ok = NSApp.sendAction(sel, to: nil, from: nil)
+    Log.d("edit shortcut keyCode=\(e.keyCode) handled=\(ok)")
+    return ok
+  }
 
   func checkHover() {
     let inside = islandScreenRect().contains(NSEvent.mouseLocation)
@@ -293,12 +349,31 @@ final class IslandController {
       panel.makeKey()
     case .collapsed:
       if panel.isKeyWindow {
-        panel.orderOut(nil)
-        panel.orderFrontRegardless()
+        panel.makeFirstResponder(nil)
+        KeyReturn.resign(panel)
       }
     case .hover:
-      break
+      // take keyboard focus without activating over the front app (non-activating panel)
+      KeyReturn.noteFrontApp()
+      panel.makeKey()
+      focusComposerSoon()
     }
     updateMousePassthrough()
+  }
+}
+
+/// Gives keyboard focus back to the previously active app without hiding the panel.
+enum KeyReturn {
+  static var previousApp: NSRunningApplication?
+  static func noteFrontApp() {
+    if let a = NSWorkspace.shared.frontmostApplication, a.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+      previousApp = a
+    }
+  }
+  static func resign(_ panel: NSPanel) {
+    // A non-activating panel stops being key once another app is activated; re-activating the
+    // app that was in front before the island took focus returns typing there, with no visual blink.
+    guard let a = previousApp, !a.isTerminated else { return }
+    a.activate(options: [])
   }
 }

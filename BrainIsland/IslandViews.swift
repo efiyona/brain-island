@@ -6,6 +6,14 @@ struct IslandSizeKey: PreferenceKey {
   static var defaultValue: CGSize = .zero
   static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
+struct SmallSizeKey: PreferenceKey {
+  static var defaultValue: CGSize = .zero
+  static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); if n != .zero { value = n } }
+}
+struct BigSizeKey: PreferenceKey {
+  static var defaultValue: CGSize = .zero
+  static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); if n != .zero { value = n } }
+}
 struct ContentHKey: PreferenceKey {
   static var defaultValue: CGFloat = 0
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -32,23 +40,49 @@ struct IslandRootView: View {
 
 struct IslandContainer: View {
   @ObservedObject var model: AppModel
+  @State private var smallSize: CGSize = .zero
+  @State private var bigSize: CGSize = .zero
+  var morphSize: CGSize? {
+    let t = model.mode == .collapsed ? smallSize : bigSize
+    return t.width > 20 && t.height > 10 ? t : nil
+  }
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: model.mode == .collapsed ? 21 : 22, style: .continuous)
     ZStack(alignment: .top) {
-      switch model.mode {
-      case .collapsed:
+      // Both contents stay alive; only opacity/scale crossfade, so the glass container morphs continuously both ways.
+      let collapsedShown = model.mode == .collapsed
+      let peeking = collapsedShown && model.peek != nil
+      Group {
         if let p = model.peek {
-          PeekPill(model: model, msg: p).transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: model.popUrgent ? 0.7 : 0.82, anchor: .top)).combined(with: .offset(y: -6)), removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
+          PeekPill(model: model, msg: p)
         } else {
-          CollapsedPill(model: model).transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+          CollapsedPill(model: model)
         }
-      case .hover:
-        CompactIsland(model: model).transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
-      case .expanded:
-        ExpandedIsland(model: model).transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
       }
+      .opacity(collapsedShown ? 1 : 0)
+      .scaleEffect(collapsedShown ? 1 : 0.9, anchor: .top)
+      .allowsHitTesting(collapsedShown)
+      .accessibilityHidden(!collapsedShown)
+      .animation(collapsedShown ? .easeOut(duration: 0.18).delay(0.06) : .easeIn(duration: 0.08), value: collapsedShown)
+      .animation(islandSpring, value: model.peek?.id)
+      .fixedSize()
+      .background(GeometryReader { g in Color.clear.preference(key: SmallSizeKey.self, value: g.size) })
+
+      CompactIsland(model: model)
+        .opacity(collapsedShown ? 0 : 1)
+        .scaleEffect(collapsedShown ? 0.94 : 1, anchor: .top)
+        .allowsHitTesting(!collapsedShown)
+        .accessibilityHidden(collapsedShown)
+        .animation(collapsedShown ? .easeIn(duration: 0.09) : .easeOut(duration: 0.2).delay(0.05), value: collapsedShown)
+        .fixedSize()
+        .background(GeometryReader { g in Color.clear.preference(key: BigSizeKey.self, value: g.size) })
     }
-    .background(shape.fill(P.island))
+    .frame(width: morphSize?.width, height: morphSize?.height, alignment: .top)
+    .onPreferenceChange(SmallSizeKey.self) { smallSize = $0 }
+    .onPreferenceChange(BigSizeKey.self) { bigSize = $0 }
+    .animation(model.mode == .collapsed ? islandCollapseSpring : islandSpring, value: model.mode)
+    .background(GlassBackground(radius: model.mode == .collapsed ? 21 : 22).clipShape(shape))
+    .background(shape.fill(P.island.opacity(0.28)))
     .overlay(shape.stroke(model.dropTargeted ? P.accent.opacity(0.9) : (model.popUrgent && model.peek != nil ? St.timeout.opacity(0.8) : P.border), lineWidth: model.dropTargeted || (model.popUrgent && model.peek != nil) ? 1.5 : 1))
     .overlay {
       if model.dropTargeted {
@@ -67,7 +101,6 @@ struct IslandContainer: View {
       if t && model.mode == .collapsed { withAnimation(islandSpring) { model.mode = .hover } ; model.onModeChange?() }
     }
     .onExitCommand { model.handleEscape() }
-    .animation(islandSpring, value: model.mode)
     .animation(islandSpring, value: model.peek?.id)
   }
 }
@@ -145,7 +178,7 @@ struct HealthLine: View {
   var body: some View {
     HStack(spacing: 5) {
       Circle().fill(model.health.color).frame(width: 7, height: 7)
-      Text(model.health.level == .ok ? "מחובר · iMessage" : model.health.summary).font(.system(size: 11)).foregroundStyle(P.sub)
+      Text(model.health.level == .ok ? "מחובר" : model.health.summary).font(.system(size: 11)).foregroundStyle(P.sub)
       if model.smsWarning {
         Button { model.smsWarning = false } label: {
           Label("SMS", systemImage: "exclamationmark.triangle.fill").font(.system(size: 10.5, weight: .medium)).foregroundStyle(St.timeout)
@@ -157,6 +190,10 @@ struct HealthLine: View {
 
 struct CompactIsland: View {
   @ObservedObject var model: AppModel
+  @State private var compactContentH: CGFloat = 0
+  /// Readable chat area: at least ~215pt (2–4 messages), grows with content up to ~380pt.
+  var compactMaxScroll: CGFloat { min(380, (NSScreen.main?.visibleFrame.height ?? 900) * 0.45) }
+  let compactMinScroll: CGFloat = 215
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
@@ -166,12 +203,25 @@ struct CompactIsland: View {
         Spacer()
         IconButton(icon: "arrow.up.left.and.arrow.down.right", help: "פתח שיחה מלאה") { model.expand() }
       }
-      let items = model.compactItems
-      if items.isEmpty {
+      if model.chatMessages.isEmpty {
         EmptyHint(model: model)
       } else {
-        VStack(spacing: 10) {
-          ForEach(items) { m in MessageRow(model: model, msg: m) }
+        ScrollViewReader { proxy in
+          ScrollView(.vertical, showsIndicators: true) {
+            VStack(spacing: 10) {
+              ForEach(model.chatMessages) { m in
+                MessageRow(model: model, msg: m).id(m.id)
+              }
+            }
+            .padding(.vertical, 2)
+            .background(GeometryReader { g in Color.clear.preference(key: ContentHKey.self, value: g.size.height) })
+          }
+          .frame(height: min(max(compactContentH, compactMinScroll), compactMaxScroll))
+          .onPreferenceChange(ContentHKey.self) { compactContentH = $0 }
+          .onAppear { DispatchQueue.main.async { proxy.scrollTo(model.chatMessages.last?.id, anchor: .bottom) } }
+          .onChange(of: model.messages.count) { _, _ in
+            withAnimation(islandSpring) { proxy.scrollTo(model.chatMessages.last?.id, anchor: .bottom) }
+          }
         }
       }
       if model.dropTargeted { DropZone() }
@@ -184,6 +234,7 @@ struct CompactIsland: View {
 
 struct ExpandedIsland: View {
   @ObservedObject var model: AppModel
+  var inWindow: Bool = false
   @State private var contentH: CGFloat = 0
   var maxScroll: CGFloat { min(max(340, ((NSScreen.main?.visibleFrame.height ?? 900) - 250) * 1.5), (NSScreen.main?.visibleFrame.height ?? 900) * 0.68) }
   var body: some View {
@@ -196,8 +247,8 @@ struct ExpandedIsland: View {
         }
         Spacer()
         if !model.pending.isEmpty { Badge(text: "\(model.pending.count) ממתינות") }
-        IconButton(icon: "gearshape", help: "הגדרות") { model.onSettingsRequest?() }
-        IconButton(icon: "chevron.up", help: "סגור") { model.collapse() }
+        IconButton(icon: "gearshape", help: "הגדרות") { if inWindow { model.fullWindowSettings = true } else { model.onSettingsRequest?() } }
+        if !inWindow { IconButton(icon: "chevron.up", help: "סגור") { model.collapse() } }
       }
       if model.protoUpdatePending && (model.mainChat || model.activeThread == BIProtocol.systemThread) && !model.threadScreen {
         ProtoNoticeCard(model: model).transition(.opacity.combined(with: .move(edge: .top)))
@@ -215,7 +266,7 @@ struct ExpandedIsland: View {
         .padding(6).background(RoundedRectangle(cornerRadius: 8).fill(P.surface2))
         .transition(.opacity.combined(with: .move(edge: .top)))
       }
-      if model.threadScreen {
+      if model.threadScreen && !inWindow {
         Divider().overlay(P.border)
         ThreadListView(model: model).transition(.opacity.combined(with: .offset(x: -12)))
       } else {
@@ -246,7 +297,8 @@ struct ExpandedIsland: View {
             .padding(.vertical, 2)
             .background(GeometryReader { g in Color.clear.preference(key: ContentHKey.self, value: g.size.height) })
           }
-          .frame(height: min(max(contentH, 40), maxScroll))
+          .frame(height: inWindow ? nil : min(max(contentH, 40), maxScroll))
+          .frame(maxHeight: inWindow ? .infinity : nil)
           .onPreferenceChange(ContentHKey.self) { contentH = $0 }
           .onAppear {
             DispatchQueue.main.async { proxy.scrollTo(scrollTarget, anchor: .bottom) }
@@ -274,7 +326,8 @@ struct ExpandedIsland: View {
       }
     }
     .padding(16)
-    .frame(width: 500)
+      .frame(width: inWindow ? nil : 500)
+    .frame(maxWidth: inWindow ? .infinity : nil, maxHeight: inWindow ? .infinity : nil, alignment: .top)
     .animation(islandSpring, value: model.threadScreen)
     .animation(islandSpring, value: model.mainChat)
     .animation(islandSpring, value: model.trayItems.count)
@@ -391,7 +444,7 @@ struct Composer: View {
       }
       HStack(spacing: 8) {
         IconButton(icon: "paperclip", help: "צרף קובץ (עד 100MB)") { model.pickDraftFiles() }
-        IconButton(icon: "camera.viewfinder", help: "צילום אזור במסך ושליחה") { model.captureScreenshot() }
+        IconButton(icon: "camera.viewfinder", help: "צלם את כל המסך וצרף להודעה") { model.captureScreenshot() }
         ComposerTextView(text: $model.draft, height: $composerH, placeholder: "כתוב ל" + model.brainName + "…", focusTick: model.focusTick,
                          onSend: { model.sendDraft() }, onKey: { e in model.handleNavKey(e) })
           .frame(height: composerH)
@@ -443,7 +496,7 @@ struct MessageRow: View {
         Text(msg.text.isEmpty ? "📎" : msg.text).font(.system(size: 12)).foregroundStyle(P.sub).lineLimit(2)
       }
       .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-      .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.03)))
+      .background(RoundedRectangle(cornerRadius: 10).fill(P.fill(0.03)))
     }
   }
 }

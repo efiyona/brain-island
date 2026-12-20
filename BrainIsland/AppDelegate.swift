@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func applicationDidFinishLaunching(_ notification: Notification) {
     if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
     model.onSettingsRequest = { [weak self] in self?.openSettings() }
+    installEditMenu()
     model.onHotkeyChange = { [weak self] in self?.applyHotkey() }
     model.start()
     UpdateChecker.shared.start()
@@ -49,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func hotkey() {
-    if model.mode == .expanded { model.collapse() } else { model.expand() }
+    model.toggle()
   }
 
   func setupStatusItem() {
@@ -68,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(ClosureMenuItem("● " + model.health.summary, enabled: false) {})
     menu.addItem(.separator())
     let hk = model.hotkeyLabel.map { "  (\($0))" } ?? ""
-    menu.addItem(ClosureMenuItem("פתח את האי" + hk) { [weak self] in self?.model.expand() })
+    menu.addItem(ClosureMenuItem("פתח את האי" + hk) { [weak self] in self?.model.openIslandForCompose() })
     if model.health.connected {
       menu.addItem(ClosureMenuItem("שלח פינג למוח") { [weak self] in self?.model.ping() })
     }
@@ -115,17 +116,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func openSettings() {
-    if settingsWindow == nil {
-      let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 640), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-      w.title = "הגדרות – המוח"
-      w.isReleasedWhenClosed = false
-      w.appearance = NSAppearance(named: .aqua)
-      w.contentViewController = NSHostingController(rootView: SettingsView(model: model, log: Log.shared))
-      w.center()
-      settingsWindow = w
-    }
-    model.refreshChats()
-    NSApp.activate(ignoringOtherApps: true)
-    settingsWindow?.makeKeyAndOrderFront(nil)
+    // Settings live inside the unified full app window (no separate settings window).
+    settingsWindow?.orderOut(nil)
+    FullChatWindow.shared.show(settings: true)
+  }
+
+}
+
+extension AppDelegate {
+  /// Standard Edit menu so Cmd+A/C/V/X/Z/Shift+Z work (macOS maps menu equivalents by physical key, Hebrew layout included).
+  func installEditMenu() {
+    let main = NSMenu()
+    let appItem = NSMenuItem(); appItem.submenu = NSMenu(); main.addItem(appItem)
+    let editItem = NSMenuItem(title: "עריכה", action: nil, keyEquivalent: "")
+    let edit = NSMenu(title: "עריכה")
+    edit.addItem(withTitle: "בטל", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = edit.addItem(withTitle: "בצע שוב", action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    edit.addItem(.separator())
+    edit.addItem(withTitle: "גזור", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    edit.addItem(withTitle: "העתק", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    edit.addItem(withTitle: "הדבק", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    edit.addItem(withTitle: "בחר הכול", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = edit
+    main.addItem(editItem)
+    NSApp.mainMenu = main
   }
 }

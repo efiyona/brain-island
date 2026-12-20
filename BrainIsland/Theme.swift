@@ -8,17 +8,35 @@ extension Color {
 }
 
 /// Flat, calm palette (MockupsV2)
+/// Adaptive palette: dark values keep the island look; light values are used by the full app window in Light Mode.
+/// The island forces the dark color scheme, so it always gets the dark values.
+private func dyn(_ dark: NSColor, _ light: NSColor) -> Color {
+  Color(nsColor: NSColor(name: nil) { ap in
+    ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+  })
+}
+private func rgb(_ hex: UInt32, _ a: CGFloat = 1) -> NSColor {
+  NSColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: a)
+}
+
 enum P {
-  static let island = Color(hex: 0x18181B)
-  static let surface = Color(hex: 0x212124)
-  static let surface2 = Color(hex: 0x2A2A2E)
-  static let border = Color.white.opacity(0.09)
-  static let borderStrong = Color.white.opacity(0.16)
-  static let text = Color(hex: 0xECECEF)
-  static let sub = Color(hex: 0x9C9CA6)
-  static let muted = Color(hex: 0x6E6E78)
-  static let accent = Color(hex: 0x5B7CFA)
-  static let accentSoft = Color(hex: 0x5B7CFA).opacity(0.14)
+  static let island = dyn(rgb(0x18181B), rgb(0xF5F5F7))
+  static let surface = dyn(rgb(0x212124), rgb(0xFFFFFF))
+  static let surface2 = dyn(rgb(0x2A2A2E), rgb(0xE9E9EE))
+  static let border = dyn(NSColor.white.withAlphaComponent(0.09), NSColor.black.withAlphaComponent(0.10))
+  static let borderStrong = dyn(NSColor.white.withAlphaComponent(0.16), NSColor.black.withAlphaComponent(0.18))
+  static let text = dyn(rgb(0xECECEF), rgb(0x1C1C1E))
+  static let sub = dyn(rgb(0x9C9CA6), rgb(0x5F5F68))
+  static let muted = dyn(rgb(0x6E6E78), rgb(0x86868F))
+  static let accent = dyn(rgb(0x5B7CFA), rgb(0x3F63E0))
+  static let accentSoft = dyn(rgb(0x5B7CFA, 0.14), rgb(0x3F63E0, 0.12))
+  /// Faint fill that lifts a surface (was Color.white.opacity(...)).
+  static func fill(_ darkAlpha: Double) -> Color {
+    dyn(NSColor.white.withAlphaComponent(darkAlpha), NSColor.black.withAlphaComponent(darkAlpha * 0.9))
+  }
+  static let codeFill = dyn(NSColor.black.withAlphaComponent(0.28), NSColor.black.withAlphaComponent(0.05))
+  static let windowBG = dyn(rgb(0x141417), rgb(0xF7F7F9))
+  static let brainBubble = dyn(rgb(0x2A2A2E), rgb(0xE9E9EE))
 }
 
 enum St {
@@ -145,7 +163,7 @@ struct Chip: View {
     HStack(spacing: 6) {
       if multi {
         ZStack {
-          RoundedRectangle(cornerRadius: 4).stroke(selected ? Color.white.opacity(0.9) : P.borderStrong, lineWidth: 1.2)
+          RoundedRectangle(cornerRadius: 4).stroke(selected ? P.text.opacity(0.9) : P.borderStrong, lineWidth: 1.2)
           if selected { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
         }.frame(width: 14, height: 14)
       }
@@ -154,7 +172,7 @@ struct Chip: View {
     }
     .foregroundStyle(disabled ? P.muted : (selected ? Color.white : P.text))
     .padding(.horizontal, 11).frame(height: 30)
-    .background(Capsule().fill(selected ? P.accent : (disabled ? Color.white.opacity(0.03) : P.surface2)))
+    .background(Capsule().fill(selected ? P.accent : (disabled ? P.fill(0.03) : P.surface2)))
     .overlay(Capsule().stroke(selected ? P.accent : P.borderStrong, lineWidth: 1))
     .contentShape(Capsule())
   }

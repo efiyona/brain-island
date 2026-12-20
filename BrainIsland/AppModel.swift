@@ -188,6 +188,9 @@ final class AppModel: ObservableObject {
   private var hoverWork: DispatchWorkItem?
   /// Opened by click/swipe: same hover view, but stays open after the pointer leaves until an outside click or Esc.
   var pinnedOpen = false
+  var onCollapseFocus: (() -> Void)?
+  @Published var fullWindowOpen = false
+  @Published var fullWindowSettings = false
   private var peekWork: DispatchWorkItem?
   private var lastBrainForAtt: (id: String, date: Date)? = nil
   private var tick: Timer?
@@ -899,7 +902,7 @@ final class AppModel: ObservableObject {
     draft = (draft.isEmpty ? "" : draft + "\n") + head + quoted + "\n"
     threadScreen = false
     mainChat = true
-    expand()
+    openIslandForCompose()
     Log.info("selection prefilled len=\(text.count)")
   }
   func grabSelection() {
@@ -913,7 +916,7 @@ final class AppModel: ObservableObject {
     SelectionGrabber.grab { [weak self] s, app in
       guard let self else { return }
       if let s { self.prefillQuote(s, source: app) }
-      else { self.expand(); self.addSystem("לא נמצא טקסט מסומן") }
+      else { self.openIslandForCompose(); self.addSystem("לא נמצא טקסט מסומן") }
     }
   }
 
@@ -991,7 +994,12 @@ final class AppModel: ObservableObject {
     return t.isEmpty ? (m.attachments.isEmpty ? "תשובה חדשה" : "📎 קובץ מצורף") : t
   }
 
+  /// Opens the real full app window (the old 3rd island state is gone).
   func expand(focus: Bool = true) {
+    FullChatWindow.shared.show()
+  }
+
+  private func expandLegacyUnused(focus: Bool = true) {
     if mode != .expanded {
       threadScreen = false
       mainChat = true
@@ -1010,6 +1018,20 @@ final class AppModel: ObservableObject {
   /// Local system notes belong to "מערכת".
 
   /// Click/swipe on the collapsed island: open the hover view (same shape as hover), pinned.
+  /// Opens the island in its expanded (hover) view, pinned, with the composer focused.
+  /// Used by attachments, reply, selection quote, hotkey – never opens the full window.
+  func openIslandForCompose(focus: Bool = true, pin: Bool = true) {
+    if fullWindowOpen { if focus { focusTick += 1 }; return }
+    if pin { pinnedOpen = true }
+    popUrgent = false
+    if mode != .hover {
+      withAnimation(islandSpring) { mode = .hover; peek = nil }
+      unread = 0
+      onModeChange?()
+    }
+    if focus { focusTick += 1; IslandController.current?.focusComposerSoon() }
+  }
+
   func openPinned() {
     pinnedOpen = true
     popUrgent = false
@@ -1023,11 +1045,12 @@ final class AppModel: ObservableObject {
 
   func collapse() {
     pinnedOpen = false
+    IslandController.current?.resignIslandKey()
     withAnimation(islandSpring) { mode = .collapsed }
     onModeChange?()
   }
 
-  func toggle() { mode == .expanded ? collapse() : expand() }
+  func toggle() { mode == .hover && pinnedOpen ? collapse() : openIslandForCompose() }
 
   func setHover(_ inside: Bool) {
     guard inside != hoverInside else { return }
@@ -1039,9 +1062,14 @@ final class AppModel: ObservableObject {
         withAnimation(islandSpring) { self.mode = .hover; self.peek = nil }
         self.unread = 0
         self.onModeChange?()
-      } else if !inside, self.mode == .hover, !self.pinnedOpen, self.draft.isEmpty, self.draftFiles.isEmpty, !self.dropTargeted, !self.modalOpen {
+        self.focusTick += 1
+        Log.d("hover expand -> focus composer")
+      } else if !inside, self.mode == .hover, !self.pinnedOpen, !self.dropTargeted, !self.modalOpen {
+        // Hover-exit always collapses, even with typed text or attachments; the draft is kept.
         withAnimation(islandCollapseSpring) { self.mode = .collapsed }
         self.onModeChange?()
+        IslandController.current?.resignIslandKey()
+        Log.d("hover exit -> collapsed, key resigned")
       }
     }
     hoverWork = w
@@ -1061,7 +1089,7 @@ final class AppModel: ObservableObject {
 
   func startReply(_ m: IslandMessage) {
     replyTo = m
-    expand()
+    openIslandForCompose()
   }
 
   func addSystem(_ text: String) {
@@ -1116,50 +1144,64 @@ final class AppModel: ObservableObject {
     if size > BIProtocol.maxFileBytes {
       addSystem("⚠︎ \(u.lastPathComponent) גדול מדי (\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))) – המקסימום 100MB")
       Log.warn("file over limit rejected size=\(size)")
-      if mode != .expanded { expand(focus: false) }
+      if mode != .expanded { openIslandForCompose(focus: false) }
       return false
     }
     return true
   }
 
   /// Screenshot of a region (screencapture -i) → attached to the draft.
+  /// Captures the ENTIRE screen under the pointer immediately (no region selection) and attaches it to the draft.
   func captureScreenshot() {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BrainIsland", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HH.mm.ss"
     let url = dir.appendingPathComponent("צילום מסך \(f.string(from: Date())).png")
+    let fromWindow = fullWindowOpen
+    let mouse = NSEvent.mouseLocation
+    let screens = NSScreen.screens
+    let idx = screens.firstIndex { $0.frame.contains(mouse) } ?? 0
     modalOpen = true
-    CaptureOverlay.shared.begin { [weak self] rect in
-      guard let self else { return }
-      guard let rect, let screen = NSScreen.screens.first else { self.modalOpen = false; Log.d("screenshot cancelled"); return }
-      // AppKit → CG coordinates (top-left origin of the primary display)
-      let top = screen.frame.maxY
-      let cg = "\(Int(rect.minX)),\(Int(top - rect.maxY)),\(Int(rect.width)),\(Int(rect.height))"
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-R", cg, url.path]
-        p.terminationHandler = { _ in
-          Task { @MainActor in
-            let m = AppModel.shared
-            m.modalOpen = false
-            if FileManager.default.fileExists(atPath: url.path) {
-              if !m.draftFiles.contains(url) { m.draftFiles.append(url) }
-              Log.info("screenshot attached")
-              m.expand()
-            }
+    if !fromWindow { IslandController.current?.setIslandHidden(true) }
+    let fw = FullChatWindow.shared.window
+    let fwVisible = fromWindow && (fw?.isVisible ?? false)
+    if fwVisible { fw?.alphaValue = 0 }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+      let p = Process()
+      p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+      p.arguments = ["-x", "-D", "\(idx + 1)", url.path]
+      p.terminationHandler = { _ in
+        Task { @MainActor in
+          let m = AppModel.shared
+          m.modalOpen = false
+          if fwVisible { fw?.alphaValue = 1; fw?.makeKeyAndOrderFront(nil) }
+          if !fromWindow { IslandController.current?.setIslandHidden(false) }
+          if FileManager.default.fileExists(atPath: url.path) {
+            if !m.draftFiles.contains(url) { m.draftFiles.append(url) }
+            Log.info("full screenshot attached fromWindow=\(fromWindow)")
+          } else {
+            Log.warn("screenshot failed (screen recording permission?)")
           }
+          if fromWindow { m.focusTick += 1 } else { m.openIslandForCompose() }
         }
-        do { try p.run() } catch { AppModel.shared.modalOpen = false; Log.error("screencapture failed") }
+      }
+      do { try p.run() } catch {
+        Task { @MainActor in
+          AppModel.shared.modalOpen = false
+          if fwVisible { fw?.alphaValue = 1 }
+          if !fromWindow { IslandController.current?.setIslandHidden(false) }
+        }
+        Log.error("screencapture failed")
       }
     }
   }
+
 
   func addDraftFile(_ u: URL) {
     guard fileOK(u) else { return }
     if !draftFiles.contains(u) { draftFiles.append(u) }
     Log.info("file attached via drop")
-    if mode != .expanded { expand() }
+    openIslandForCompose()
   }
 
   // MARK: demo (local only – never sent)
@@ -1178,7 +1220,7 @@ final class AppModel: ObservableObject {
         withAnimation(islandSpring) { self.messages.append(m) }
       }
     }
-    if mode != .expanded { expand(focus: false) }
+    if mode != .expanded { openIslandForCompose(focus: false) }
     Log.info("demo injected \(list.count) widget(s)")
   }
 
@@ -1191,7 +1233,7 @@ final class AppModel: ObservableObject {
       m.status = s
       messages.append(m)
     }
-    if mode != .expanded { expand(focus: false) }
+    if mode != .expanded { openIslandForCompose(focus: false) }
   }
 
   func injectPeekDemo(interactive: Bool) {
@@ -1215,7 +1257,7 @@ final class AppModel: ObservableObject {
     m.demo = true
     m.malformed = true
     messages.append(m)
-    if mode != .expanded { expand(focus: false) }
+    if mode != .expanded { openIslandForCompose(focus: false) }
   }
 
   func clearLocal() {

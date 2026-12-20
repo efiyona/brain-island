@@ -78,7 +78,7 @@ struct ThreadRow: View {
       }
     }
     .padding(.horizontal, 8).padding(.vertical, 7)
-    .background(RoundedRectangle(cornerRadius: 10).fill(hover ? Color.white.opacity(0.05) : Color.clear))
+    .background(RoundedRectangle(cornerRadius: 10).fill(hover ? P.fill(0.05) : Color.clear))
     .contentShape(Rectangle())
     .onHover { hover = $0 }
     .onTapGesture { model.openThread(t.id) }
