@@ -242,6 +242,8 @@ final class IslandController {
     if type == .leftMouseDown {
       downPoint = location
       downMode = model.mode
+      // Build 20: remember the app that owns the keyboard before any island click can take it.
+      if model.mode == .collapsed { KeyReturn.noteFrontApp() }
       return
     }
     guard type == .leftMouseUp, let d = downPoint else { return }
@@ -269,8 +271,17 @@ final class IslandController {
     if model.mode == .collapsed {
       let sp = NSEvent.mouseLocation
       let fr = OrbFrameRegistry.shared.frames
-      if fr.contains(where: { $0.key.hasPrefix("orb:") && $0.value.insetBy(dx: -3, dy: -3).contains(sp) }) || (model.orbDetailId != nil && (fr["detail"]?.contains(sp) ?? false)) {
-        Log.d("click on task orb/detail: chat not opened")
+      if let hit = fr.first(where: { $0.key.hasPrefix("orb:") && $0.value.insetBy(dx: -3, dy: -3).contains(sp) }) {
+        // Build 20: click on a task orb opens the expanded island with that task's context banner + keyboard focus.
+        let id = String(hit.key.dropFirst(4))
+        if let task = model.activeTasks.first(where: { $0.id == id }) {
+          Log.info("click on task orb \(task.protoId): opening task context")
+          model.openTaskContext(task)
+        }
+        return
+      }
+      if model.orbDetailId != nil && (fr["detail"]?.contains(sp) ?? false) {
+        Log.d("click on task detail card: ignored")
         return
       }
     }
@@ -444,7 +455,9 @@ final class IslandController {
       resignIslandKey()
     case .hover:
       // take keyboard focus without activating over the front app (non-activating panel)
-      KeyReturn.noteFrontApp()
+      // Only record the front app if the island does not already hold the keyboard (otherwise the
+      // frontmost app could be misread and a stale app would get focus back on collapse).
+      if !panel.isKeyWindow { KeyReturn.noteFrontApp() }
       panel.makeKey()
       focusComposerSoon()
     }

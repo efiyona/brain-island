@@ -69,6 +69,9 @@ final class AppModel: ObservableObject {
   @Published var health = Health()
   @Published var draft = "" { didSet { if draft != oldValue { defaults.set(draft, forKey: "bi.draft") } } }
   @Published var replyTo: IslandMessage? = nil
+  /// Build 20: task context set by clicking a task orb (distinct from replying to a message).
+  /// While set, the composer shows a task banner and the sent message goes out with the task's id.
+  @Published var replyTask: IslandMessage? = nil
   @Published var smsWarning = false
   // threads (UI after basic install)
   @Published var threads: [String: BrainThread] = [:]
@@ -432,7 +435,10 @@ final class AppModel: ObservableObject {
   private func ingestOwn(_ r: DBMessage, _ h: BIProtocol.Header, _ body: String) {
     switch h.type {
     case "msg":
-      if let i = messages.firstIndex(where: { $0.kind == .user && $0.protoId == h.id }) {
+      // Build 20: messages sent with a task context reuse the task id, so the same id can appear more than once.
+      // Match the local bubble still waiting for its row first, then a bubble already tied to this row.
+      let sameId = messages.indices.filter { messages[$0].kind == .user && messages[$0].protoId == h.id }
+      if let i = sameId.first(where: { messages[$0].rowid == nil }) ?? sameId.first(where: { messages[$0].rowid == r.rowid }) {
         if messages[i].rowid == nil { messages[i].rowid = r.rowid }
         applyRowStatus(i, delivered: r.delivered, error: r.error)
       } else {
@@ -703,15 +709,18 @@ final class AppModel: ObservableObject {
       onSettingsRequest?()
       return
     }
-    let pid = BIProtocol.newId()
+    let task = replyTask
+    // Build 20: a message written in a task context is sent in that task's thread: ⟦ב⟧<task id>|msg|…
+    let pid = (task?.protoId.isEmpty == false) ? task!.protoId : BIProtocol.newId()
     var body = text
     for f in files { body += (body.isEmpty ? "" : "\n") + BIProtocol.fileLine(f) }
     let re = replyTo?.protoId
-    let tid = mainChat ? BIProtocol.generalThread : activeThread
-    var m = IslandMessage(id: "l-" + pid, protoId: pid, kind: .user, fromMe: true, type: "msg", text: text)
+    let tid = task != nil ? threadOf(task!) : (mainChat ? BIProtocol.generalThread : activeThread)
+    var m = IslandMessage(id: "l-" + UUID().uuidString, protoId: pid, kind: .user, fromMe: true, type: "msg", text: text)
     m.replyTo = re
     m.category = tid
     replyTo = nil
+    if task != nil { withAnimation(islandSpring) { replyTask = nil } }
     m.attachments = files.map { Attachment(local: $0) }
     m.status = .queued
     withAnimation(islandSpring) { messages.append(m) }
@@ -776,14 +785,16 @@ final class AppModel: ObservableObject {
       onSettingsRequest?()
       return
     }
-    let pid = BIProtocol.newId()
+    let task = replyTask
+    let pid = (task?.protoId.isEmpty == false) ? task!.protoId : BIProtocol.newId()
     let body = BIProtocol.fileLine(url)
     let re = replyTo?.protoId
-    let tid = mainChat ? BIProtocol.generalThread : activeThread
-    var m = IslandMessage(id: "l-" + pid, protoId: pid, kind: .user, fromMe: true, type: "msg", text: "")
+    let tid = task != nil ? threadOf(task!) : (mainChat ? BIProtocol.generalThread : activeThread)
+    var m = IslandMessage(id: "l-" + UUID().uuidString, protoId: pid, kind: .user, fromMe: true, type: "msg", text: "")
     m.replyTo = re
     m.category = tid
     replyTo = nil
+    if task != nil { withAnimation(islandSpring) { replyTask = nil } }
     m.attachments = [Attachment(local: url)]
     m.status = .queued
     withAnimation(islandSpring) { messages.append(m) }
@@ -1201,7 +1212,24 @@ final class AppModel: ObservableObject {
 
   func startReply(_ m: IslandMessage) {
     replyTo = m
+    replyTask = nil
     openIslandForCompose()
+  }
+
+  /// Build 20: click (not hover) on a task orb -> expanded island with that task's context banner above the
+  /// composer and the keyboard in the composer, ready to type.
+  func openTaskContext(_ task: IslandMessage) {
+    // Remember the app Efi was typing in before the island takes the keyboard (collapse returns focus to it).
+    KeyReturn.noteFrontApp()
+    orbDetailId = nil
+    replyTo = nil
+    withAnimation(islandSpring) { replyTask = task }
+    openIslandForCompose()
+    Log.info("task orb click -> task context id=\(task.protoId) thread=\(threadOf(task))")
+  }
+
+  func clearTaskContext() {
+    withAnimation(islandSpring) { replyTask = nil }
   }
 
   func addSystem(_ text: String) {

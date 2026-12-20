@@ -374,11 +374,6 @@ struct OrbTaskDetail: View {
     return ""
   }
   var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title + " " + currentStep) }
-  func openInChat() {
-    model.orbDetailId = nil
-    model.openThread(model.threadOf(task))
-    model.openPinned()
-  }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
@@ -429,19 +424,16 @@ struct OrbTaskDetail: View {
           }
         }
       }
+      // Build 20: the "פתח בשיחה" button was removed (Efi); clicking the orb opens the task context instead.
       HStack(spacing: 8) {
         if let eta = p["eta"]?.string { MetaText(text: "צפוי: " + eta) }
-        MetaText(text: "עודכן " + timeString(task.date))
         Spacer()
-        Button { openInChat() } label: {
-          Label("פתח בשיחה", systemImage: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .medium)).foregroundStyle(P.accent)
-        }.buttonStyle(.plain)
+        MetaText(text: "עודכן " + timeString(task.date))
       }
     }
     .padding(12)
     .frame(width: 290)
     .contentShape(Rectangle())
-    .onTapGesture { openInChat() }
   }
 }
 
@@ -722,13 +714,68 @@ struct DropZone: View {
   }
 }
 
+/// Build 20: task context banner above the composer (set by clicking a task orb). Same placement as the
+/// reply-to-message bar, but with the task's colored icon, its title, an "הקשר משימה" label and a × to clear.
+struct TaskContextBanner: View {
+  @ObservedObject var model: AppModel
+  let task: IslandMessage
+  var p: JSON { task.payload ?? .object([:]) }
+  var state: String { (p["state"]?.string ?? "active").lowercased() }
+  var title: String { p["title"]?.string ?? p["name"]?.string ?? "משימה" }
+  var color: Color {
+    switch state {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
+    case "stuck", "failed": return St.failed
+    case "done": return St.delivered
+    default: return P.accent
+    }
+  }
+  var stateLabel: String {
+    switch state {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return "מחכה לך"
+    case "stuck": return "תקוע"
+    case "failed": return "נכשל"
+    case "done": return "הושלם"
+    case "waiting-on-third-party", "waiting_on_third_party": return "מחכה לגורם שלישי"
+    default: return "בעבודה"
+    }
+  }
+  var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title) }
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
+        .frame(width: 22, height: 22).background(Circle().fill(color.opacity(0.16)))
+      VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 5) {
+          Text("הקשר משימה").font(.system(size: 10.5, weight: .medium)).foregroundStyle(color)
+          Text(stateLabel).font(.system(size: 9.5, weight: .medium)).foregroundStyle(color)
+            .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(color.opacity(0.14)))
+        }
+        Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.text).lineLimit(1)
+      }
+      Spacer(minLength: 6)
+      Button { model.clearTaskContext() } label: {
+        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.sub)
+          .frame(width: 18, height: 18).contentShape(Rectangle())
+      }.buttonStyle(.plain).help("הסר את הקשר המשימה")
+    }
+    .padding(.horizontal, 7).padding(.vertical, 5)
+    .background(RoundedRectangle(cornerRadius: 8).fill(color.opacity(0.08)))
+    .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.28), lineWidth: 1))
+    .environment(\.layoutDirection, .rightToLeft)
+  }
+}
+
 struct Composer: View {
   @ObservedObject var model: AppModel
   @State private var composerH: CGFloat = ComposerTextView.minH
   var canSend: Bool { !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.draftFiles.isEmpty }
   var body: some View {
     VStack(spacing: 8) {
-      if let r = model.replyTo {
+      if let t = model.replyTask {
+        TaskContextBanner(model: model, task: t)
+          .transition(.opacity.combined(with: .move(edge: .bottom)))
+      } else if let r = model.replyTo {
         HStack(spacing: 6) {
           Rectangle().fill(P.accent).frame(width: 2, height: 22)
           VStack(alignment: .leading, spacing: 1) {
