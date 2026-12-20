@@ -368,6 +368,8 @@ struct PlayerWidget: View {
         if isAudio {
           if ref.url.isFileURL { VoiceMessagePlayer(url: ref.url) } else { AudioPlayerView(url: ref.url) }
         } else { VideoBox(url: ref.url) }
+      } else if c.payload["video"] == nil {
+        VoiceLoadingBubble()
       } else {
         MetaText(text: "הקובץ עוד לא הגיע")
       }

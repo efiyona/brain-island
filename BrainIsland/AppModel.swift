@@ -1446,6 +1446,14 @@ final class AppModel: ObservableObject {
     }
     guard !rest.isEmpty else { return true }
     let expecting = recent.contains { !Self.expectedFiles(messages[$0]).isEmpty && messages[$0].attachments.isEmpty }
+    // Build 17: audio that follows a player card still waiting for its file belongs to that card,
+    // even when the file name differs from the name in the card.
+    if rest.allSatisfy({ $0.isAudio }), let ci = waitingAudioCard(before: at) {
+      messages[ci].attachments += rest
+      Log.d("audio attached to waiting player card \(messages[ci].protoId)")
+      if at > launchedAt || !historical { autoPlayIncoming(rest, key: messages[ci].id, player: true) }
+      return true
+    }
     if !historical, expecting {
       heldAtts += rest.map { HeldAtt(att: $0, date: at) }
       Log.d("holding \(rest.count) unmatched attachment(s) up to 30s")
@@ -1464,7 +1472,22 @@ final class AppModel: ObservableObject {
     return false
   }
 
+  /// Latest player card (audio, or unknown media) from the last 10 min that still has no file.
+  func waitingAudioCard(before at: Date) -> Int? {
+    messages.lastIndex { m in
+      m.kind == .brain && m.type == "player" && m.attachments.isEmpty && !m.demo
+        && at.timeIntervalSince(m.date) > -5 && at.timeIntervalSince(m.date) < 600
+        && m.payload?["video"] == nil
+    }
+  }
+
   private func fallbackHeld(_ atts: [Attachment], at: Date) -> Bool {
+    if atts.allSatisfy({ $0.isAudio }), let ci = waitingAudioCard(before: at.addingTimeInterval(60)) {
+      messages[ci].attachments += atts
+      Log.d("held audio attached to waiting player card \(messages[ci].protoId)")
+      if at > launchedAt { autoPlayIncoming(atts, key: messages[ci].id, player: true) }
+      return true
+    }
     var m = IslandMessage(id: "h-" + UUID().uuidString, protoId: "", kind: .brain, fromMe: false, type: "plain", text: "", attachments: atts, status: .sent, date: at)
     m.category = BIProtocol.generalThread
     messages.append(m)
@@ -1480,7 +1503,11 @@ final class AppModel: ObservableObject {
     guard let i = messages.firstIndex(where: { $0.id == id }), !heldAtts.isEmpty else { return }
     let want = Self.expectedFiles(messages[i])
     guard !want.isEmpty else { return }
-    let hit = heldAtts.filter { want.contains($0.att.name) }
+    var hit = heldAtts.filter { want.contains($0.att.name) }
+    if hit.isEmpty, messages[i].type == "player", messages[i].payload?["video"] == nil {
+      let audio = heldAtts.filter { $0.att.isAudio }
+      if !audio.isEmpty { hit = audio }
+    }
     guard !hit.isEmpty else { return }
     messages[i].attachments += hit.map { $0.att }
     if messages[i].date > launchedAt { autoPlayIncoming(hit.map { $0.att }, key: messages[i].id, player: messages[i].type == "player") }

@@ -111,7 +111,7 @@ struct VoiceMessagePlayer: View {
   }
 
   var body: some View {
-    HStack(spacing: 9) {
+    HStack(spacing: 8) {
       Button { pb.toggle(url) } label: {
         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
           .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
@@ -120,14 +120,16 @@ struct VoiceMessagePlayer: View {
       .buttonStyle(.plain)
       .help(isPlaying ? "השהה" : "נגן הודעה קולית")
       GeometryReader { g in
-        HStack(alignment: .center, spacing: 2) {
+        HStack(alignment: .center, spacing: 0) {
           ForEach(Self.bars.indices, id: \.self) { i in
             Capsule()
               .fill(Double(i) / Double(Self.bars.count) < progress ? P.accent : P.sub.opacity(0.45))
               .frame(width: 2.5, height: max(4, Self.bars[i] * 20))
+            if i < Self.bars.count - 1 { Spacer(minLength: 1) }
           }
         }
-        .frame(width: g.size.width, height: g.size.height, alignment: .leading)
+        .frame(width: g.size.width, height: g.size.height)
+        .clipped()
         .contentShape(Rectangle())
         .onTapGesture(coordinateSpace: .local) { p in
           // RTL: progress runs right → left
@@ -136,10 +138,41 @@ struct VoiceMessagePlayer: View {
       }
       .frame(width: 92, height: 22)
       Text(fmt(shownTime)).font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(P.sub)
-        .frame(minWidth: 28, alignment: .trailing)
+        .fixedSize()
+        .frame(minWidth: 30, alignment: .trailing)
     }
     .padding(.horizontal, 8).padding(.vertical, 5)
     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(outgoing ? P.accentSoft : P.surface))
     .onAppear { total = pb.duration(of: url) }
+  }
+}
+
+/// Build 17 – voice bubble shown while the audio attachment is still syncing ("טוען הקלטה…").
+/// Static (no animation) so it costs nothing while waiting; replaced by VoiceMessagePlayer when the file lands.
+struct VoiceLoadingBubble: View {
+  private static let bars: [CGFloat] = (0..<28).map { i in
+    let x = Double(i)
+    return CGFloat(0.3 + 0.7 * abs(sin(x * 1.7) * cos(x * 0.6)))
+  }
+  var body: some View {
+    HStack(spacing: 8) {
+      ZStack {
+        Circle().fill(P.accent.opacity(0.35))
+        Image(systemName: "arrow.down").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+      }
+      .frame(width: 28, height: 28)
+      HStack(alignment: .center, spacing: 0) {
+        ForEach(Self.bars.indices, id: \.self) { i in
+          Capsule().fill(P.sub.opacity(0.28)).frame(width: 2.5, height: max(4, Self.bars[i] * 20))
+          if i < Self.bars.count - 1 { Spacer(minLength: 1) }
+        }
+      }
+      .frame(width: 92, height: 22)
+      .clipped()
+      Text("טוען הקלטה…").font(.system(size: 10.5, weight: .medium)).foregroundStyle(P.sub).fixedSize()
+    }
+    .padding(.horizontal, 8).padding(.vertical, 5)
+    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(P.surface))
+    .help("ההקלטה עוד מסתנכרנת")
   }
 }
