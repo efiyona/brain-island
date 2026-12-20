@@ -168,6 +168,7 @@ Field aliases accepted: `name` for `title`, `s` for `status`, `progress` for `pc
 - **Display:** pinned at the top of its thread view, inline in the main chat. The pill shows the count of active tasks (not done/failed); peek rotation by update is not implemented.
 - **waiting-for-efi:** the card also appears in the action tray (`10) until Efi acts or it is closed.
 - **Closing:** same id with `{"closed":true}` → the inline card shows "לא רלוונטי" and leaves the tray.
+- `icon` (app build 13, optional): SF Symbol name (e.g. "film.fill") or a short key (video, design, code, mail, web, doc, calendar, search, music, photo, cart, chart, check, bolt, upload, presentation, school, ...). Shown inside a circular Liquid Glass orb beside the collapsed small island, one orb per active task (up to 4, then a +N orb), with a circular progress ring from pct or done/total steps (no percentage text). If icon is missing or unknown, the app picks a symbol from Hebrew/English keywords in the title and current step; final fallback sparkles. Orbs are hidden while the island is expanded or showing a peek.
 - **Not implemented in v2.2:** answer buttons inside the card, retry/cancel on stuck, thread status derived from cards, archiving on failed, and short transition bubbles.
 
 ## 10. Action tray · מגש פעולות

@@ -131,6 +131,21 @@ final class DebugChannel {
     case "settings": FullChatWindow.shared.show(settings: true)
     case "closeFull": FullChatWindow.shared.window?.close()
     case "hoverpin": m.openIslandForCompose()
+    case "localmsg":
+      var d = IslandMessage(id: "d-" + BIProtocol.newId(), protoId: "demo", kind: (j["brain"]?.bool ?? false) ? .brain : .user, fromMe: !(j["brain"]?.bool ?? false), type: "plain", text: j["text"]?.string ?? "הודעת בדיקה מקומית (לא נשלחה) – שורה ארוכה כדי שהבועה תהיה גבוהה ונוכל לראות את הגלילה לתחתית הרשימה.")
+      d.demo = true
+      d.status = .delivered
+      m.messages.append(d)
+      Log.info("debug local demo message appended (not sent)")
+    case "demo":
+      let types = j["types"]?.array.compactMap { $0.string }
+      m.injectDemo(types: types)
+    case "localcard":
+      var d = IslandMessage(id: "d-" + BIProtocol.newId(), protoId: j["id"]?.string ?? "demotask", kind: .brain, fromMe: false, type: j["type"]?.string ?? "task", text: "", payload: j["payload"])
+      d.demo = true
+      m.messages.append(d)
+      Log.info("debug local demo card appended (not sent)")
+    case "cleardemo": m.messages.removeAll { $0.demo }; m.loadHistory()
     case "dump": dump()
     default: Log.warn("debug cmd unknown")
     }

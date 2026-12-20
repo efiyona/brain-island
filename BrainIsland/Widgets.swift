@@ -12,6 +12,19 @@ struct WidgetContext {
   let model: AppModel
   var state: [String: JSON] { model.widgetState[msg.id] ?? [:] }
   var done: Bool { state["done"]?.bool ?? false }
+  /// Human label of the chosen answer, for the "נבחר: …" status line.
+  var chosenLabel: String? {
+    guard let v = value else { return nil }
+    if let l = v["label"]?.string, !l.isEmpty { return l }
+    if let ls = v["labels"]?.array { let t = ls.compactMap { $0.string }.joined(separator: ", "); if !t.isEmpty { return t } }
+    if let a = v["answer"]?.string { return a }
+    if let t = v["title"]?.string { return t }
+    if let ch = v["choice"]?.string { return ch == "approve" || ch == "approved" ? "אושר" : ch }
+    if let ap = v["approved"]?.bool { return ap ? ((v["edited"]?.bool ?? false) ? "ערוך" : "אושר") : "לא אושר" }
+    if let cf = v["confirm"]?.bool { return cf ? "אושר" : "בוטל" }
+    if let sl = v["slot"]?.string { return sl }
+    return nil
+  }
   var value: JSON? { state["value"] }
   func get(_ k: String) -> JSON? { state[k] }
   func set(_ k: String, _ v: JSON) { model.setState(msg.id, k, v) }
@@ -148,7 +161,7 @@ struct DoneFooter: View {
   var body: some View {
     HStack(spacing: 5) {
       Image(systemName: "checkmark.circle").foregroundStyle(St.delivered)
-      Text(text ?? (c.msg.demo ? "דמו · לא נשלח" : "נשלח למוח" + (c.doneAt.map { " · " + timeString($0) } ?? "")))
+      Text(text ?? ((c.chosenLabel.map { "נבחר: " + $0 + " · " } ?? "") + (c.msg.demo ? "דמו · לא נשלח" : "נשלח ✓" + (c.doneAt.map { " · " + timeString($0) } ?? ""))))
     }
     .font(.system(size: 11.5)).foregroundStyle(P.sub)
   }

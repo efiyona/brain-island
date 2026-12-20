@@ -106,7 +106,7 @@ final class AppModel: ObservableObject {
     messages.filter { m in
       guard m.kind == .brain, !m.closed, !m.malformed, let p = m.payload else { return false }
       let st = widgetState[m.id] ?? [:]
-      if st["done"]?.bool ?? false { return false }
+      // answered cards stay in the tray showing the chosen option until the brain closes them ({"closed":true})
       if st["closed"]?.bool ?? false { return false }
       if m.type == "task" {
         let s = (p["state"]?.string ?? "").lowercased()
@@ -191,6 +191,11 @@ final class AppModel: ObservableObject {
   var onCollapseFocus: (() -> Void)?
   @Published var fullWindowOpen = false
   @Published var fullWindowSettings = false
+  /// Bumped whenever the chat must scroll to the very bottom (send, incoming reply, island opens).
+  @Published var scrollBottomTick = 0
+  @Published var swipeReplyId: String? = nil
+  @Published var swipeReplyX: CGFloat = 0
+  func requestScrollToBottom() { scrollBottomTick += 1 }
   private var peekWork: DispatchWorkItem?
   private var lastBrainForAtt: (id: String, date: Date)? = nil
   private var tick: Timer?
@@ -508,6 +513,7 @@ final class AppModel: ObservableObject {
       }
     }
     messages.append(m)
+    requestScrollToBottom()
     lastBrainForAtt = (m.id, r.date)
     claimHeld(for: m.id)
     if !historical && h.type != "plain" {
@@ -691,6 +697,7 @@ final class AppModel: ObservableObject {
     m.attachments = files.map { Attachment(local: $0) }
     m.status = .queued
     withAnimation(islandSpring) { messages.append(m) }
+    requestScrollToBottom()
     draft = ""
     draftFiles = []
     enqueue(OutItem(key: pid, msgId: m.id, fullText: BIProtocol.build(id: pid, type: "msg", re: re, cat: tid == BIProtocol.generalThread ? nil : tid, body: body), files: files,
@@ -1030,6 +1037,7 @@ final class AppModel: ObservableObject {
       onModeChange?()
     }
     if focus { focusTick += 1; IslandController.current?.focusComposerSoon() }
+    requestScrollToBottom()
   }
 
   func openPinned() {
@@ -1041,6 +1049,7 @@ final class AppModel: ObservableObject {
       onModeChange?()
     }
     Log.info("opened by click/swipe (pinned hover view)")
+    requestScrollToBottom()
   }
 
   func collapse() {
@@ -1064,6 +1073,7 @@ final class AppModel: ObservableObject {
         self.onModeChange?()
         self.focusTick += 1
         Log.d("hover expand -> focus composer")
+        self.requestScrollToBottom()
       } else if !inside, self.mode == .hover, !self.pinnedOpen, !self.dropTargeted, !self.modalOpen {
         // Hover-exit always collapses, even with typed text or attachments; the draft is kept.
         withAnimation(islandCollapseSpring) { self.mode = .collapsed }

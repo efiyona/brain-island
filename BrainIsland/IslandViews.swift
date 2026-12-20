@@ -2,6 +2,18 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+
+/// Scrolls a chat ScrollView to the very bottom sentinel (after layout settles, so newly inserted rows are included).
+@MainActor func scrollChatToBottom(_ proxy: ScrollViewProxy, id: String, animated: Bool = true) {
+  let go = { proxy.scrollTo(id, anchor: .bottom) }
+  DispatchQueue.main.async {
+    if animated { withAnimation(.easeOut(duration: 0.3)) { go() } } else { go() }
+  }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+    if animated { withAnimation(.easeOut(duration: 0.22)) { go() } } else { go() }
+  }
+}
+
 struct IslandSizeKey: PreferenceKey {
   static var defaultValue: CGSize = .zero
   static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -19,11 +31,30 @@ struct ContentHKey: PreferenceKey {
   static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+struct PillWidthKey: PreferenceKey {
+  static var defaultValue: CGFloat = 0
+  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { let n = nextValue(); if n > 0 { value = n } }
+}
+
 struct IslandRootView: View {
   @ObservedObject var model: AppModel
+  @State private var pillWidth: CGFloat = 0
   var body: some View {
     VStack(spacing: 0) {
-      IslandContainer(model: model)
+      HStack(alignment: .top, spacing: 6) {
+        let showOrbs = model.mode == .collapsed && model.peek == nil && !model.activeTasks.isEmpty
+        if showOrbs {
+          // invisible mirror keeps the small pill centred on screen
+          TaskOrbs(model: model).hidden().accessibilityHidden(true).allowsHitTesting(false)
+        }
+        IslandContainer(model: model)
+        if showOrbs {
+          TaskOrbs(model: model)
+            .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
+        }
+      }
+      .animation(islandSpring, value: model.activeTasks.map(\.id))
+      .animation(islandSpring, value: model.mode)
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { g in Color.clear.preference(key: IslandSizeKey.self, value: g.size) })
         .background(SizeReporter { s in if s.width > 20, s.height > 20, s != model.islandSize { model.islandSize = s } })
@@ -81,6 +112,7 @@ struct IslandContainer: View {
     .onPreferenceChange(SmallSizeKey.self) { smallSize = $0 }
     .onPreferenceChange(BigSizeKey.self) { bigSize = $0 }
     .animation(model.mode == .collapsed ? islandCollapseSpring : islandSpring, value: model.mode)
+    .background(GeometryReader { g in Color.clear.preference(key: PillWidthKey.self, value: model.mode == .collapsed ? g.size.width : 0) })
     .background(GlassBackground(radius: model.mode == .collapsed ? 21 : 22).clipShape(shape))
     .background(shape.fill(P.island.opacity(0.28)))
     .overlay(shape.stroke(model.dropTargeted ? P.accent.opacity(0.9) : (model.popUrgent && model.peek != nil ? St.timeout.opacity(0.8) : P.border), lineWidth: model.dropTargeted || (model.popUrgent && model.peek != nil) ? 1.5 : 1))
@@ -105,40 +137,147 @@ struct IslandContainer: View {
   }
 }
 
+
+/// Circular Liquid Glass task orbs beside the collapsed small pill: SF Symbol icon + progress ring.
+struct TaskOrbs: View {
+  @ObservedObject var model: AppModel
+  var body: some View {
+    let tasks = model.activeTasks
+    HStack(spacing: 6) {
+      ForEach(Array(tasks.prefix(4))) { t in TaskOrb(model: model, task: t) }
+      if tasks.count > 4 {
+        Text("+\(tasks.count - 4)").font(.system(size: 11, weight: .bold)).foregroundStyle(P.text)
+          .frame(width: 36, height: 36)
+          .background(GlassBackground(radius: 18).clipShape(Circle()))
+          .background(Circle().fill(P.island.opacity(0.28)))
+          .overlay(Circle().stroke(P.border, lineWidth: 1))
+          .help("עוד \(tasks.count - 4) משימות פעילות")
+      }
+    }
+    .frame(height: 38)
+  }
+}
+
+enum TaskIcon {
+  static let keys: [String: String] = [
+    "video": "film.fill", "film": "film.fill", "movie": "film.fill",
+    "design": "paintbrush.pointed.fill", "image": "photo.fill", "photo": "photo.fill",
+    "code": "hammer.fill", "build": "hammer.fill", "app": "app.fill",
+    "web": "globe", "site": "globe", "globe": "globe",
+    "mail": "envelope.fill", "message": "bubble.left.fill", "chat": "bubble.left.fill",
+    "calendar": "calendar", "doc": "doc.text.fill", "document": "doc.text.fill",
+    "search": "magnifyingglass", "research": "magnifyingglass",
+    "music": "waveform", "audio": "waveform", "sound": "waveform",
+    "cart": "cart.fill", "shop": "cart.fill", "money": "banknote.fill", "invoice": "banknote.fill",
+    "chart": "chart.bar.fill", "check": "checkmark.circle.fill", "bolt": "bolt.fill",
+    "upload": "arrow.up.circle.fill", "backup": "arrow.up.circle.fill", "download": "arrow.down.circle.fill",
+    "settings": "gearshape.fill", "social": "heart.fill", "school": "graduationcap.fill", "book": "book.fill",
+    "presentation": "rectangle.on.rectangle", "slides": "rectangle.on.rectangle", "folder": "folder.fill",
+  ]
+  static let keywords: [([String], String)] = [
+    (["סרטון", "וידאו", "וידיאו", "ריל", "עריכ", "video", "reel", "movie", "render", "רינדור"], "film.fill"),
+    (["עיצוב", "פלייר", "לוגו", "תמונה", "גרפי", "design", "logo", "flyer", "image", "photo"], "paintbrush.pointed.fill"),
+    (["קוד", "אפליקצי", "באג", "בילד", "תיקון", "code", "app", "bug", "build", "fix", "swift"], "hammer.fill"),
+    (["אתר", "דף", "דומיין", "website", "site", "domain", "web"], "globe"),
+    (["מייל", "אימייל", "דואר", "mail", "email"], "envelope.fill"),
+    (["הודעה", "וואטסאפ", "צ׳אט", "message", "whatsapp", "chat"], "bubble.left.fill"),
+    (["מצגת", "שקפים", "presentation", "slides", "deck"], "rectangle.on.rectangle"),
+    (["יומן", "פגישה", "שבת", "תזמון", "לוח", "calendar", "meeting", "schedule", "shabbat"], "calendar"),
+    (["מחקר", "חיפוש", "בדיקה", "בדיקת", "research", "search", "test", "qa"], "magnifyingglass"),
+    (["מסמך", "טקסט", "ברושור", "כתיב", "doc", "text", "write", "pdf"], "doc.text.fill"),
+    (["כסף", "חשבונית", "בנק", "תשלום", "קבלה", "invoice", "bank", "payment", "money", "receipt"], "banknote.fill"),
+    (["קול", "סאונד", "מוזיקה", "שמע", "audio", "sound", "music", "voice"], "waveform"),
+    (["העלאה", "גיבוי", "upload", "backup"], "arrow.up.circle.fill"),
+    (["דוח", "נתונים", "סטטיסט", "chart", "report", "stats", "data"], "chart.bar.fill"),
+    (["בית ספר", "תיכון", "מעיין", "שיעור", "school", "class"], "graduationcap.fill"),
+  ]
+  static var cache: [String: Bool] = [:]
+  static func valid(_ name: String) -> Bool {
+    if let v = cache[name] { return v }
+    let ok = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+    cache[name] = ok
+    return ok
+  }
+  static func resolve(icon: String?, text: String) -> String {
+    if let raw = icon?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+      let k = raw.lowercased()
+      if let m = keys[k] { return m }
+      if valid(raw) { return raw }
+    }
+    let t = text.lowercased()
+    for (words, sym) in keywords where words.contains(where: { t.contains($0) }) { return sym }
+    return "sparkles"
+  }
+}
+
+struct TaskOrb: View {
+  @ObservedObject var model: AppModel
+  let task: IslandMessage
+  var p: JSON { task.payload ?? .object([:]) }
+  var state: String { (p["state"]?.string ?? "active").lowercased() }
+  var steps: [JSON] { p["steps"]?.array ?? [] }
+  func stepStatus(_ s: JSON) -> String { (s["status"]?.string ?? s["s"]?.string ?? "pending").lowercased() }
+  func stepLabel(_ s: JSON) -> String { s.string ?? s["label"]?.string ?? s["title"]?.string ?? "" }
+  var title: String { p["title"]?.string ?? p["name"]?.string ?? "משימה" }
+  var step: String {
+    if let cur = p["current"]?.string ?? p["currentStep"]?.string, !cur.isEmpty { return cur }
+    if let a = steps.first(where: { ["active", "current", "running"].contains(stepStatus($0)) }) {
+      let l = stepLabel(a); if !l.isEmpty { return l }
+    }
+    if state.contains("waiting") { return "מחכה לך" }
+    if state == "stuck" { return "תקוע" }
+    return "בעבודה"
+  }
+  var pct: Double? {
+    if let v = p["pct"]?.double ?? p["progress"]?.double { return min(1, max(0, v > 1 ? v / 100 : v)) }
+    guard !steps.isEmpty else { return nil }
+    return Double(steps.filter { stepStatus($0) == "done" }.count) / Double(steps.count)
+  }
+  var color: Color {
+    switch state {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
+    case "stuck", "failed": return St.failed
+    default: return P.accent
+    }
+  }
+  var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title + " " + step) }
+  var body: some View {
+    ZStack {
+      Circle().stroke(P.borderStrong, lineWidth: 2.5).padding(1.5)
+      if let f = pct {
+        Circle().trim(from: 0, to: max(0.04, f))
+          .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+          .rotationEffect(.degrees(-90)).padding(1.5)
+      } else {
+        Circle().stroke(color.opacity(0.7), lineWidth: 2.5).padding(1.5)
+      }
+      Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.text)
+    }
+    .frame(width: 36, height: 36)
+    .background(GlassBackground(radius: 18).clipShape(Circle()))
+    .background(Circle().fill(P.island.opacity(0.28)))
+    .overlay(Circle().stroke(P.border, lineWidth: 1))
+    .clipShape(Circle())
+    .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+    .contentShape(Circle())
+    .help(title + " — " + step)
+    .accessibilityLabel(title + " — " + step)
+    .onTapGesture { model.openPinned() }
+  }
+}
+
 struct CollapsedPill: View {
   @ObservedObject var model: AppModel
   var body: some View {
     let pend = model.pending
     HStack(spacing: 8) {
-      BrainGlyph(size: 24, style: pend.isEmpty ? .still : .thinking).id(pend.isEmpty)
+      BrainGlyph(size: 24, model: model)
       Text(pend.isEmpty ? model.brainName : "ממתין…").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text)
       if model.updateAvailable { Circle().fill(Color.orange).frame(width: 6, height: 6).help("עדכון חדש זמין") }
       if model.protoUpdatePending { Circle().fill(St.timeout).frame(width: 6, height: 6).help("יש גרסת פרוטוקול חדשה – צריך לעדכן את " + model.brainName) }
-      if let t = model.rotatedTask, pend.isEmpty {
-        HStack(spacing: 4) {
-          Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 10)).foregroundStyle(P.accent)
-          Text("\(model.activeTasks.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(P.text)
-          Text(t.payload?["title"]?.string ?? t.payload?["name"]?.string ?? "").font(.system(size: 11)).foregroundStyle(P.sub).lineLimit(1).frame(maxWidth: 120)
-        }
-        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(P.surface2))
-        .id(t.id).transition(.opacity)
-      }
       if !model.trayItems.isEmpty, pend.isEmpty {
         Text("\(model.trayItems.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
           .frame(minWidth: 16, minHeight: 16).background(Circle().fill(St.timeout)).help("כרטיסים שמחכים לך")
-      }
-      if !pend.isEmpty {
-        HStack(spacing: 4) {
-          ForEach(pend.suffix(5)) { m in PulseDot(color: m.status.color, pulse: m.status.pulses).id(m.id + m.status.rawValue) }
-        }
-        if pend.count > 1 {
-          Text("\(pend.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(P.text)
-            .frame(width: 18, height: 18).background(Circle().fill(P.surface2))
-        }
-      } else if model.unread > 0 {
-        Circle().fill(P.accent).frame(width: 7, height: 7)
-      } else if model.health.level != .ok {
-        Circle().fill(model.health.color).frame(width: 7, height: 7).help(model.health.summary)
       }
     }
     .padding(.horizontal, 8).frame(height: 38)
@@ -152,13 +291,12 @@ struct PeekPill: View {
   let msg: IslandMessage
   var body: some View {
     HStack(spacing: 10) {
-      BrainGlyph(size: 26)
+      BrainGlyph(size: 26, model: model)
       VStack(alignment: .leading, spacing: 1) {
         Text(peekTitle(msg)).font(.system(size: 10.5, weight: .medium)).foregroundStyle(P.sub)
         Text(model.previewText(msg)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(P.text).lineLimit(msg.urgent ? 3 : 2)
       }
       Spacer(minLength: 6)
-      Circle().fill(P.accent).frame(width: 8, height: 8)
     }
     .padding(.horizontal, 12).padding(.vertical, 8).frame(width: msg.urgent ? 420 : 360)
     .frame(minHeight: msg.urgent ? 64 : 48)
@@ -197,7 +335,7 @@ struct CompactIsland: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
-        BrainGlyph(size: 24, style: model.pending.isEmpty ? .still : .thinking).id(model.pending.isEmpty)
+        BrainGlyph(size: 24, model: model)
         Text(model.brainName).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text)
         HealthLine(model: model)
         Spacer()
@@ -210,18 +348,20 @@ struct CompactIsland: View {
           ScrollView(.vertical, showsIndicators: true) {
             VStack(spacing: 10) {
               ForEach(model.chatMessages) { m in
-                MessageRow(model: model, msg: m).id(m.id)
+                SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }.id(m.id)
               }
+              Color.clear.frame(height: 1).id("compact-bottom")
             }
             .padding(.vertical, 2)
             .background(GeometryReader { g in Color.clear.preference(key: ContentHKey.self, value: g.size.height) })
           }
           .frame(height: min(max(compactContentH, compactMinScroll), compactMaxScroll))
           .onPreferenceChange(ContentHKey.self) { compactContentH = $0 }
-          .onAppear { DispatchQueue.main.async { proxy.scrollTo(model.chatMessages.last?.id, anchor: .bottom) } }
-          .onChange(of: model.messages.count) { _, _ in
-            withAnimation(islandSpring) { proxy.scrollTo(model.chatMessages.last?.id, anchor: .bottom) }
-          }
+          .onAppear { scrollChatToBottom(proxy, id: "compact-bottom", animated: false) }
+          .onChange(of: model.messages.count) { _, _ in scrollChatToBottom(proxy, id: "compact-bottom") }
+          .onChange(of: model.chatMessages.last?.id) { _, _ in scrollChatToBottom(proxy, id: "compact-bottom") }
+          .onChange(of: model.scrollBottomTick) { _, _ in scrollChatToBottom(proxy, id: "compact-bottom") }
+          .onChange(of: model.mode) { _, m in if m == .hover { scrollChatToBottom(proxy, id: "compact-bottom", animated: false) } }
         }
       }
       if model.dropTargeted { DropZone() }
@@ -240,7 +380,7 @@ struct ExpandedIsland: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
-        BrainGlyph(size: 28, style: model.pending.isEmpty ? .still : .thinking).id(model.pending.isEmpty)
+        BrainGlyph(size: 28, model: model)
         VStack(alignment: .leading, spacing: 1) {
           Text(model.brainName).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(P.text)
           HealthLine(model: model)
@@ -288,11 +428,12 @@ struct ExpandedIsland: View {
           ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 12) {
               ForEach(model.chatMessages) { m in
-                MessageRow(model: model, msg: m)
+                SwipeReplyContainer(model: model, msg: m) { MessageRow(model: model, msg: m) }
                   .id(m.id)
                   .overlay(RoundedRectangle(cornerRadius: 14).stroke(model.focusedBubble == m.id ? P.accent.opacity(0.8) : .clear, lineWidth: 1.5))
                   .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.98)), removal: .opacity))
               }
+              Color.clear.frame(height: 1).id("full-bottom")
             }
             .padding(.vertical, 2)
             .background(GeometryReader { g in Color.clear.preference(key: ContentHKey.self, value: g.size.height) })
@@ -300,12 +441,10 @@ struct ExpandedIsland: View {
           .frame(height: inWindow ? nil : min(max(contentH, 40), maxScroll))
           .frame(maxHeight: inWindow ? .infinity : nil)
           .onPreferenceChange(ContentHKey.self) { contentH = $0 }
-          .onAppear {
-            DispatchQueue.main.async { proxy.scrollTo(scrollTarget, anchor: .bottom) }
-          }
-          .onChange(of: model.messages.count) { _, _ in
-            withAnimation(islandSpring) { proxy.scrollTo(model.chatMessages.last?.id, anchor: .bottom) }
-          }
+          .onAppear { scrollChatToBottom(proxy, id: "full-bottom", animated: false) }
+          .onChange(of: model.messages.count) { _, _ in scrollChatToBottom(proxy, id: "full-bottom") }
+          .onChange(of: model.chatMessages.last?.id) { _, _ in scrollChatToBottom(proxy, id: "full-bottom") }
+          .onChange(of: model.scrollBottomTick) { _, _ in scrollChatToBottom(proxy, id: "full-bottom") }
           .onChange(of: model.focusedBubble) { _, f in
             if let f { withAnimation(islandSpring) { proxy.scrollTo(f, anchor: .center) } }
           }
@@ -520,13 +659,17 @@ struct UserBubble: View {
       .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.surface2))
       .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke([.failed, .timeout].contains(msg.status) ? msg.status.color.opacity(0.5) : P.border, lineWidth: 1))
       HStack(spacing: 6) {
-        PulseDot(color: msg.status.color, pulse: msg.status.pulses).id(msg.status)
-        Text(msg.status.label + (msg.statusNote.map { " · " + $0 } ?? "")).font(.system(size: 10.5)).foregroundStyle(msg.status.color)
+        Text(BITime.hm.string(from: msg.date)).font(.system(size: 10)).monospacedDigit().foregroundStyle(P.muted)
+        StatusTicks(status: msg.status, note: msg.statusNote).id(msg.status)
+        if msg.status == .cancelled { Text("בוטל").font(.system(size: 10.5)).foregroundStyle(P.muted) }
+        if let n = msg.statusNote, !n.isEmpty, msg.status == .failed || msg.status == .timeout {
+          Text(n).font(.system(size: 10.5)).foregroundStyle(msg.status.color).lineLimit(1)
+        }
         if model.canCancel(msg) {
           TextButton(title: "בטל", icon: "xmark", color: P.sub) { model.cancel(msg.id) }.font(.system(size: 10.5))
         }
         if msg.status == .failed || msg.status == .timeout {
-          TextButton(title: msg.status == .failed ? "נסה שוב" : "שלח שוב", icon: "arrow.clockwise", color: msg.status.color) { model.retry(msg) }
+          TextButton(title: "שלח שוב", icon: "arrow.clockwise", color: msg.status.color) { model.retry(msg) }
         }
         if msg.demo { MetaText(text: "· דמו") }
       }

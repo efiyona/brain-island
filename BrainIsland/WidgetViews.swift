@@ -18,7 +18,7 @@ struct ChoiceWidget: View {
             guard !c.done else { return }
             c.submit(.object(["index": .num(i), "label": .string(options[i])]))
           } label: {
-            Chip(text: options[i], selected: sel == i, disabled: c.done && sel != i)
+            Chip(text: options[i], selected: sel == i, disabled: c.done && sel != i, chosenMark: true)
           }
           .buttonStyle(.plain)
         }

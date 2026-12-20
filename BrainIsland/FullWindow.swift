@@ -99,7 +99,7 @@ struct FullSidebar: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 9) {
-        BrainGlyph(size: 26)
+        BrainGlyph(size: 26, model: model)
         Text(model.brainName).font(.system(size: 15, weight: .semibold)).foregroundStyle(P.text).lineLimit(1)
         Circle().fill(model.health.color).frame(width: 8, height: 8)
         Spacer()

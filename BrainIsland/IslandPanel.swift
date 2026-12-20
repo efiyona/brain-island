@@ -3,7 +3,9 @@ import SwiftUI
 import Combine
 
 final class IslandPanel: NSPanel {
-  override var canBecomeKey: Bool { true }
+  /// Set by the controller: the collapsed pill never takes keyboard focus.
+  var allowKey: () -> Bool = { true }
+  override var canBecomeKey: Bool { allowKey() }
   override var canBecomeMain: Bool { false }
 }
 
@@ -86,6 +88,7 @@ final class IslandController {
     host.registerForDraggedTypes([.fileURL, .png, .tiff])
     host.layer?.backgroundColor = NSColor.clear.cgColor
     panel.contentView = host
+    panel.allowKey = { [weak self] in self?.model.mode != .collapsed }
     host.islandRect = { [weak self] in self?.islandRectInHost() ?? .zero }
     model.onModeChange = { [weak self] in self?.modeChanged() }
     model.onPositionChange = { [weak self] in self?.placePanel() }
@@ -267,9 +270,18 @@ final class IslandController {
 
   func resignIslandKey() {
     // Never orderOut/orderFront here: that made the island blink out for a frame during collapse.
-    guard panel.isKeyWindow else { return }
+    let wasKey = panel.isKeyWindow
+    let hadResponder = panel.firstResponder !== panel && panel.firstResponder != nil
     panel.makeFirstResponder(nil)
-    KeyReturn.resign(panel)
+    if wasKey || hadResponder || NSApp.isActive {
+      KeyReturn.resign(panel)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+      guard let self, self.model.mode == .collapsed else { return }
+      if self.panel.firstResponder !== self.panel { self.panel.makeFirstResponder(nil) }
+      let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+      Log.info("after collapse key=\(self.panel.isKeyWindow) firstResponder=\(String(describing: type(of: self.panel.firstResponder as Any))) front=\(front)")
+    }
   }
 
   func setIslandHidden(_ hidden: Bool) {
@@ -348,10 +360,7 @@ final class IslandController {
       panel.ignoresMouseEvents = false
       panel.makeKey()
     case .collapsed:
-      if panel.isKeyWindow {
-        panel.makeFirstResponder(nil)
-        KeyReturn.resign(panel)
-      }
+      resignIslandKey()
     case .hover:
       // take keyboard focus without activating over the front app (non-activating panel)
       KeyReturn.noteFrontApp()
@@ -371,6 +380,13 @@ enum KeyReturn {
     }
   }
   static func resign(_ panel: NSPanel) {
+    let me = ProcessInfo.processInfo.processIdentifier
+    if previousApp == nil || previousApp?.isTerminated == true {
+      previousApp = NSWorkspace.shared.runningApplications.first { $0.isActive && $0.processIdentifier != me }
+    }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == me, previousApp == nil {
+      previousApp = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+    }
     // A non-activating panel stops being key once another app is activated; re-activating the
     // app that was in front before the island took focus returns typing there, with no visual blink.
     guard let a = previousApp, !a.isTerminated else { return }

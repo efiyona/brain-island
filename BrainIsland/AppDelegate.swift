@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     DebugChannel.shared.start()
     UpdateChecker.shared.$available.sink { u in Task { @MainActor in AppModel.shared.updateAvailable = u != nil } }.store(in: &updateBag)
     island = IslandController(model: model)
+    SwipeReplyMonitor.shared.start()
     setupStatusItem()
     HotKeyManager.shared.onPress = { [weak self] in self?.hotkey() }
     applyHotkey()

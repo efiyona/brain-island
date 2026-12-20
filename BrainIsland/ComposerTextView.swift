@@ -57,7 +57,11 @@ struct ComposerTextView: NSViewRepresentable {
     if tv.string != text { tv.string = text; applyDirection(tv) }
     if context.coordinator.lastFocus != focusTick {
       context.coordinator.lastFocus = focusTick
-      DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+      DispatchQueue.main.async {
+        guard let w = tv.window else { return }
+        if let ip = w as? IslandPanel, !ip.allowKey() { return } // collapsed island must not grab the keyboard
+        w.makeFirstResponder(tv)
+      }
     }
     DispatchQueue.main.async { context.coordinator.recalc() }
   }

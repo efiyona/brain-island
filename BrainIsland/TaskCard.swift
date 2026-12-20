@@ -63,10 +63,13 @@ struct TaskCardView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(RoundedRectangle(cornerRadius: 8).fill(St.timeout.opacity(0.1)))
         let opts = optionLabels(p["waitingForEfi"]?["options"] ?? p["options"])
-        if !opts.isEmpty && !c.done {
+        let picked = c.value?["label"]?.string ?? c.value?["answer"]?.string
+        if !opts.isEmpty {
           Flow {
             ForEach(opts.indices, id: \.self) { i in
-              Button { c.submit(.object(["answer": .string(opts[i]), "label": .string(opts[i])])) } label: { Chip(text: opts[i]) }.buttonStyle(.plain)
+              Button { if !c.done { c.submit(.object(["answer": .string(opts[i]), "label": .string(opts[i])])) } } label: {
+                Chip(text: opts[i], selected: c.done && picked == opts[i], disabled: c.done && picked != opts[i], chosenMark: true)
+              }.buttonStyle(.plain)
             }
           }
         }

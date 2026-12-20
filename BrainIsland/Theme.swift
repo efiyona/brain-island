@@ -88,30 +88,113 @@ extension Health {
   }
 }
 
+enum BrainMood: Equatable { case idle, sending, thinking, reply, error }
+
+/// Brain icon whose animation reflects the message state. Idle = completely static (no animation running).
 struct BrainGlyph: View {
   enum Style { case still, breathing, thinking }
   var size: CGFloat
   var style: Style = .still
-  @State private var on = false
+  var model: AppModel? = nil
+
+  @State private var breathe = false
+  @State private var pulse = false
+  @State private var bounce = false
+  @State private var shake: CGFloat = 0
+  @State private var flash = false
+  @State private var glow = false
+  @State private var lastUnread = 0
+
+  var mood: BrainMood {
+    guard let m = model else { return style == .thinking ? .thinking : .idle }
+    if m.health.level == .bad { return .error }
+    let p = m.pending
+    if p.contains(where: { $0.status == .queued || $0.status == .sending }) { return .sending }
+    if !p.isEmpty { return .thinking }
+    if m.messages.suffix(3).contains(where: { $0.kind == .user && ($0.status == .failed || $0.status == .timeout) }) { return .error }
+    if m.unread > 0 || m.peek != nil { return .reply }
+    return .idle
+  }
+
+  var tint: Color {
+    switch mood {
+    case .thinking: return flash ? P.text : St.waiting
+    case .sending: return flash ? P.accent : P.text
+    case .reply: return flash ? P.accent : P.text
+    case .error: return St.timeout
+    case .idle: return P.text
+    }
+  }
+
+  var scale: CGFloat {
+    var s: CGFloat = 1
+    if mood == .thinking { s *= breathe ? 1.10 : 0.96 }
+    if pulse { s *= 1.18 }
+    if bounce { s *= 1.22 }
+    return s
+  }
+
   var body: some View {
     ZStack {
       Circle().fill(P.surface2)
-      Circle().stroke(P.borderStrong, lineWidth: 1)
-      if style == .thinking {
-        Circle().trim(from: 0, to: 0.3)
-          .stroke(St.waiting, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-          .rotationEffect(.degrees(on ? 360 : 0))
-      }
+      Circle().stroke(mood == .thinking ? St.waiting.opacity(glow ? 0.9 : 0.25) : P.borderStrong, lineWidth: mood == .thinking ? 1.6 : 1)
       Image(systemName: "brain")
         .font(.system(size: size * 0.52, weight: .medium))
-        .foregroundStyle(style == .thinking ? St.waiting : P.text)
-        .scaleEffect(style == .breathing ? (on ? 1.07 : 0.94) : 1)
-        .opacity(style == .breathing ? (on ? 1 : 0.75) : 1)
+        .foregroundStyle(tint)
+        .scaleEffect(scale)
+        .offset(x: shake, y: pulse ? -size * 0.06 : 0)
+        .shadow(color: mood == .thinking ? St.waiting.opacity(glow ? 0.85 : 0.15) : (flash ? P.accent.opacity(0.8) : .clear),
+                radius: mood == .thinking ? (glow ? 6 : 1) : (flash ? 5 : 0))
+        .opacity(mood == .thinking && !breathe ? 0.82 : 1)
     }
     .frame(width: size, height: size)
-    .onAppear {
-      guard style != .still else { return }
-      withAnimation(style == .thinking ? .linear(duration: 1.1).repeatForever(autoreverses: false) : .easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { on = true }
+    .onAppear { lastUnread = model?.unread ?? 0; syncBreathing() }
+    .onChange(of: mood) { old, new in
+      syncBreathing()
+      if new == .sending { sendPulse() }
+      if new == .error && old != .error { doShake() }
+      if new == .reply && old != .reply { doBounce() }
+    }
+    .onChange(of: model?.unread ?? 0) { _, u in
+      if u > lastUnread { doBounce() }
+      lastUnread = u
+    }
+  }
+
+  private func syncBreathing() {
+    if mood == .thinking {
+      breathe = false; glow = false
+      withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) { breathe = true; glow = true }
+    } else {
+      // stop repeating animations completely
+      var t = Transaction(); t.disablesAnimations = true
+      withTransaction(t) { breathe = false; glow = false }
+      withAnimation(.easeOut(duration: 0.2)) { breathe = false; glow = false }
+    }
+  }
+
+  private func sendPulse() {
+    withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { pulse = true; flash = true }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+      withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { pulse = false }
+      withAnimation(.easeOut(duration: 0.5)) { flash = false }
+    }
+  }
+
+  private func doBounce() {
+    withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) { bounce = true; flash = true }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+      withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { bounce = false }
+      withAnimation(.easeOut(duration: 0.6)) { flash = false }
+    }
+  }
+
+  private func doShake() {
+    let seq: [CGFloat] = [-3, 3, -2, 2, 0]
+    for (i, v) in seq.enumerated() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(i)) {
+        withAnimation(.easeInOut(duration: 0.06)) { shake = v }
+      }
     }
   }
 }
@@ -159,8 +242,10 @@ struct Chip: View {
   var selected: Bool = false
   var disabled: Bool = false
   var multi: Bool = false
+  var chosenMark: Bool = false
   var body: some View {
     HStack(spacing: 6) {
+      if selected && chosenMark && !multi { Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)) }
       if multi {
         ZStack {
           RoundedRectangle(cornerRadius: 4).stroke(selected ? P.text.opacity(0.9) : P.borderStrong, lineWidth: 1.2)
@@ -168,7 +253,7 @@ struct Chip: View {
         }.frame(width: 14, height: 14)
       }
       Text(text).font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-      if selected && !multi { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
+      if selected && !multi && !chosenMark { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
     }
     .foregroundStyle(disabled ? P.muted : (selected ? Color.white : P.text))
     .padding(.horizontal, 11).frame(height: 30)
@@ -296,4 +381,42 @@ func timeString(_ d: Date) -> String {
   f.locale = Locale(identifier: "he_IL")
   f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "d.M HH:mm"
   return f.string(from: d)
+}
+
+enum BITime {
+  static let hm: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+}
+
+/// WhatsApp-style delivery ticks for outgoing messages. Static (no animation), Hebrew tooltip on hover.
+struct StatusTicks: View {
+  let status: MsgStatus
+  var note: String? = nil
+  static let readGreen = Color(nsColor: NSColor(name: nil) { ap in
+    ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.145, green: 0.827, blue: 0.400, alpha: 1) : NSColor(srgbRed: 0.10, green: 0.66, blue: 0.31, alpha: 1)
+  })
+  var muted: Color { P.sub }
+  func tick(_ x: CGFloat) -> some View {
+    Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).offset(x: x)
+  }
+  var tip: String { status.label + ((note?.isEmpty == false) ? " · " + note! : "") }
+  var body: some View {
+    Group {
+      switch status {
+      case .queued, .sending:
+        Image(systemName: "clock").font(.system(size: 10, weight: .medium)).foregroundStyle(muted)
+      case .sent:
+        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(muted)
+      case .delivered, .waiting:
+        ZStack { tick(-2.5); tick(2.5) }.frame(width: 16, height: 12).foregroundStyle(muted)
+      case .replied:
+        ZStack { tick(-2.5); tick(2.5) }.frame(width: 16, height: 12).foregroundStyle(Self.readGreen)
+      case .failed, .timeout:
+        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 11)).foregroundStyle(St.failed)
+      case .cancelled:
+        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.muted)
+      }
+    }
+    .help(tip)
+    .accessibilityLabel(tip)
+  }
 }
