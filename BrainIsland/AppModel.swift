@@ -127,8 +127,8 @@ final class AppModel: ObservableObject {
   var activeTasks: [IslandMessage] {
     messages.filter { m in
       guard m.kind == .brain, m.type == "task", let p = m.payload, !m.closed else { return false }
-      let s = (p["state"]?.string ?? "active").lowercased()
-      return s != "done" && s != "failed"
+      // Build 22: done / failed / canceled / cancelled / closed tasks are no longer active.
+      return !TaskStates.isTerminal(p["state"]?.string)
     }
   }
   var rotatedTask: IslandMessage? {
@@ -516,7 +516,12 @@ final class AppModel: ObservableObject {
       m.closed = true
     }
     if h.type == "upd" || (h.type == "task") {
-      if let i = messages.lastIndex(where: { $0.kind == .brain && $0.protoId == h.id && $0.rowid != r.rowid && ($0.type == "task" || h.type == "upd") }) {
+      // Build 22: always update the task card itself. MOACH reuses the task id on its text replies
+      // (⟦ב⟧jbs2|msg …), so "last brain message with this id" could be a text bubble, and the task card
+      // never received its done/canceled update.
+      let sameId = messages.indices.filter { messages[$0].kind == .brain && messages[$0].protoId == h.id && messages[$0].rowid != r.rowid }
+      if let i = sameId.last(where: { messages[$0].type == "task" })
+        ?? (h.type == "upd" ? sameId.last(where: { messages[$0].payload != nil }) : nil) {
         if let p = JSON.parse(body), body.count <= BIProtocol.maxCardChars {
           var merged = messages[i].payload?.object ?? [:]
           for (k, v) in (p.object ?? [:]) { merged[k] = v }

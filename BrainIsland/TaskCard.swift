@@ -13,6 +13,7 @@ struct TaskCardView: View {
     switch state {
     case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
     case "stuck", "failed": return St.failed
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return P.sub
     case "done": return St.delivered
     case "waiting-on-third-party", "waiting_on_third_party": return P.sub
     default: return P.accent
@@ -24,6 +25,7 @@ struct TaskCardView: View {
     case "stuck": return "תקוע"
     case "failed": return "נכשל"
     case "done": return "הושלם"
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return "בוטל"
     case "waiting-on-third-party", "waiting_on_third_party": return "מחכה לגורם שלישי"
     default: return "בעבודה"
     }

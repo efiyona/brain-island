@@ -141,3 +141,12 @@ struct DBMessage {
   var itemType: Int
   var service: String = ""
 }
+
+/// Build 22: task states that mean the task is over and must not show as an active orb.
+enum TaskStates {
+  static let terminal: Set<String> = ["done", "failed", "canceled", "cancelled", "closed", "cancelled_by_user"]
+  static let canceled: Set<String> = ["canceled", "cancelled", "closed", "cancelled_by_user"]
+  static func norm(_ s: String?) -> String { (s ?? "active").lowercased().trimmingCharacters(in: .whitespaces) }
+  static func isTerminal(_ s: String?) -> Bool { terminal.contains(norm(s)) }
+  static func isCanceled(_ s: String?) -> Bool { canceled.contains(norm(s)) }
+}

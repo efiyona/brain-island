@@ -268,6 +268,8 @@ struct TaskOrb: View {
     }
     if state.contains("waiting") { return "מחכה לך" }
     if state == "stuck" { return "תקוע" }
+    if TaskStates.isCanceled(state) { return "בוטל" }
+    if state == "done" { return "הושלם" }
     return "בעבודה"
   }
   var pct: Double? {
@@ -279,6 +281,7 @@ struct TaskOrb: View {
     switch state {
     case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
     case "stuck", "failed": return St.failed
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return P.sub
     default: return P.accent
     }
   }
@@ -349,6 +352,7 @@ struct OrbTaskDetail: View {
     switch state {
     case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
     case "stuck", "failed": return St.failed
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return P.sub
     case "done": return St.delivered
     default: return P.accent
     }
@@ -359,6 +363,7 @@ struct OrbTaskDetail: View {
     case "stuck": return "תקוע"
     case "failed": return "נכשל"
     case "done": return "הושלם"
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return "בוטל"
     case "waiting-on-third-party", "waiting_on_third_party": return "מחכה לגורם שלישי"
     default: return "בעבודה"
     }
@@ -726,6 +731,7 @@ struct TaskContextBanner: View {
     switch state {
     case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
     case "stuck", "failed": return St.failed
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return P.sub
     case "done": return St.delivered
     default: return P.accent
     }
@@ -736,6 +742,7 @@ struct TaskContextBanner: View {
     case "stuck": return "תקוע"
     case "failed": return "נכשל"
     case "done": return "הושלם"
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return "בוטל"
     case "waiting-on-third-party", "waiting_on_third_party": return "מחכה לגורם שלישי"
     default: return "בעבודה"
     }
@@ -916,6 +923,7 @@ struct TaskContextChip: View {
     switch (task?.payload?["state"]?.string ?? "active").lowercased() {
     case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
     case "stuck", "failed": return St.failed
+    case "canceled", "cancelled", "closed", "cancelled_by_user": return P.sub
     case "done": return St.delivered
     default: return P.accent
     }
