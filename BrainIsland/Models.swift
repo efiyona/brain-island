@@ -17,7 +17,7 @@ struct Attachment: Hashable, Identifiable {
   var ext: String { (name as NSString).pathExtension.lowercased() }
   var isImage: Bool { (mime ?? "").hasPrefix("image/") || ["png", "jpg", "jpeg", "heic", "gif", "webp", "tiff"].contains(ext) }
   var isVideo: Bool { (mime ?? "").hasPrefix("video/") || ["mov", "mp4", "m4v"].contains(ext) }
-  var isAudio: Bool { (mime ?? "").hasPrefix("audio/") || ["m4a", "mp3", "wav", "caf", "aac", "aiff"].contains(ext) }
+  var isAudio: Bool { (mime ?? "").hasPrefix("audio/") || ["m4a", "mp3", "wav", "caf", "aac", "aiff", "ogg", "opus"].contains(ext) }
 
   init(path: String, name: String, mime: String?, bytes: Int64) {
     self.path = path; self.name = name; self.mime = mime; self.bytes = bytes

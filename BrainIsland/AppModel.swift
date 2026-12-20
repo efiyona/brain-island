@@ -163,6 +163,7 @@ final class AppModel: ObservableObject {
   @Published var clipboardItem: ClipboardSuggestion? = nil
   let voice = VoiceRecorder()
   private var voiceBag: AnyCancellable?
+  private var voiceKeyMonitor: Any?
   @Published var lastPingMs: Int? = nil
   @Published var pingInFlight = false
   @Published var recentChats: [ChatInfo] = []
@@ -762,15 +763,35 @@ final class AppModel: ObservableObject {
 
   // MARK: voice messages
   func startVoiceRecording() {
-    voice.start { [weak self] err in self?.addSystem(err) }
+    voice.start { [weak self] err in self?.removeVoiceKeys(); self?.addSystem(err) }
+    installVoiceKeys()
+  }
+
+  /// While recording: Return/Enter = stop & send, Esc = cancel. Monitor exists only while recording (0% idle CPU).
+  private func installVoiceKeys() {
+    guard voiceKeyMonitor == nil else { return }
+    voiceKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+      guard let self else { return e }
+      guard self.voice.isRecording else { return e }   // permission prompt may still be pending
+      if e.keyCode == 36 || e.keyCode == 76 { self.sendVoiceRecording(); return nil }
+      if e.keyCode == 53 { self.cancelVoiceRecording(); return nil }
+      return e
+    }
+  }
+
+  private func removeVoiceKeys() {
+    if let m = voiceKeyMonitor { NSEvent.removeMonitor(m); voiceKeyMonitor = nil }
   }
 
   func cancelVoiceRecording() {
     voice.cancel()
+    removeVoiceKeys()
   }
 
   func sendVoiceRecording() {
-    guard let url = voice.stopAndFinish() else { return }
+    let url = voice.stopAndFinish()
+    removeVoiceKeys()
+    guard let url else { return }
     guard target != nil else {
       addSystem("קודם צריך לבחור את הצ׳אט של המוח בהגדרות")
       settingsPage = .chat

@@ -12,6 +12,7 @@
 		0A3DF9549D7DEDCE4C601FAB /* SmartClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1932BF5DE1FAE4A6408B2C6E /* SmartClipboard.swift */; };
 		0F8755CB98F81EC11FB2391B /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE34B11E0CFD10E2F4B6A03E /* Updater.swift */; };
 		254A44F77A7A1692E6A5BA6C /* SwipeReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 905CB37B5E34EC950A961628 /* SwipeReply.swift */; };
+		2804A92D46532C060ACCCD12 /* VoicePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFC715C2845D7E93784499B9 /* VoicePlayer.swift */; };
 		2CF8F383E10497C612B1AE37 /* IslandPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0364F3CEAB725BD14961D902 /* IslandPanel.swift */; };
 		33D099C92071F09E7FB5C100 /* IslandViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02785626962A2AA3C3616C6 /* IslandViews.swift */; };
 		44452830995D441589ABFCA2 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3147591072BDB8EF716A347D /* Protocol.swift */; };
@@ -23,6 +24,7 @@
 		6702511C9E554A50A7F58200 /* Round3Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B959E9E7827B18AE12AEEAD /* Round3Views.swift */; };
 		6C91D0430341B7AC1C3984C5 /* WidgetsExtra.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D02DAF2149529CF9DFEA074 /* WidgetsExtra.swift */; };
 		77DDCA6A7E1D2A1BF4D025F0 /* Round3.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFBE9DD086BE3670709FA5F1 /* Round3.swift */; };
+		79DA8AF9F0D1B4036D7B8E39 /* MediaLightbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A915991D5A98BCA0E23247 /* MediaLightbox.swift */; };
 		7CE6E34A49378F35232E3ADB /* FullWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AED9BBBC7CFDAD1320F13802 /* FullWindow.swift */; };
 		8182B39D1BEE5E5A94522AA2 /* Widgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6527FAE80E9C9B0D4860834B /* Widgets.swift */; };
 		8C278DB2889E846BF9F471DD /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70621E9A5D83D9166133C051 /* Models.swift */; };
@@ -66,6 +68,7 @@
 		3147591072BDB8EF716A347D /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Protocol.swift; sourceTree = "<group>"; };
 		34393661C071E93B5DDA0584 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3B959E9E7827B18AE12AEEAD /* Round3Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Round3Views.swift; sourceTree = "<group>"; };
+		40A915991D5A98BCA0E23247 /* MediaLightbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaLightbox.swift; sourceTree = "<group>"; };
 		495B15D987D0BC72F7B38B5D /* RichText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RichText.swift; sourceTree = "<group>"; };
 		638DC2D310FF2DCC493B6590 /* ThreadListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadListView.swift; sourceTree = "<group>"; };
 		6527FAE80E9C9B0D4860834B /* Widgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widgets.swift; sourceTree = "<group>"; };
@@ -82,6 +85,7 @@
 		A0040A6649D96A7B21EAACFD /* BrainIsland.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BrainIsland.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AE34B11E0CFD10E2F4B6A03E /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		AED9BBBC7CFDAD1320F13802 /* FullWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullWindow.swift; sourceTree = "<group>"; };
+		AFC715C2845D7E93784499B9 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
 		B1652FB0EF0F4ED1FB5FA88F /* BrainIslandTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BrainIslandTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B3D5654F9B1C4A739ACBBEDC /* ProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolTests.swift; sourceTree = "<group>"; };
 		C02785626962A2AA3C3616C6 /* IslandViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandViews.swift; sourceTree = "<group>"; };
@@ -147,6 +151,7 @@
 				FA05F5F861AD448AB97A4124 /* JSON.swift */,
 				75A5949E998796352F27F697 /* Log.swift */,
 				1767A58CE9ADFF79054E330E /* main.swift */,
+				40A915991D5A98BCA0E23247 /* MediaLightbox.swift */,
 				70621E9A5D83D9166133C051 /* Models.swift */,
 				3147591072BDB8EF716A347D /* Protocol.swift */,
 				495B15D987D0BC72F7B38B5D /* RichText.swift */,
@@ -161,6 +166,7 @@
 				9858802E68CFFD8EF5D31961 /* Theme.swift */,
 				638DC2D310FF2DCC493B6590 /* ThreadListView.swift */,
 				AE34B11E0CFD10E2F4B6A03E /* Updater.swift */,
+				AFC715C2845D7E93784499B9 /* VoicePlayer.swift */,
 				28196A622F1621A605E212E4 /* VoiceRecorder.swift */,
 				6527FAE80E9C9B0D4860834B /* Widgets.swift */,
 				8D02DAF2149529CF9DFEA074 /* WidgetsExtra.swift */,
@@ -279,6 +285,7 @@
 				33D099C92071F09E7FB5C100 /* IslandViews.swift in Sources */,
 				DF4B512FF9E8F609FBB433FB /* JSON.swift in Sources */,
 				4EAC1CECC96C033A2F588C42 /* Log.swift in Sources */,
+				79DA8AF9F0D1B4036D7B8E39 /* MediaLightbox.swift in Sources */,
 				8C278DB2889E846BF9F471DD /* Models.swift in Sources */,
 				44452830995D441589ABFCA2 /* Protocol.swift in Sources */,
 				E12331E0C43C2552222258F5 /* RichText.swift in Sources */,
@@ -293,6 +300,7 @@
 				9CC75FF24556EB0737DACEB8 /* Theme.swift in Sources */,
 				C9C70772232519A7A7FA50BB /* ThreadListView.swift in Sources */,
 				0F8755CB98F81EC11FB2391B /* Updater.swift in Sources */,
+				2804A92D46532C060ACCCD12 /* VoicePlayer.swift in Sources */,
 				46A13425C46DEFE459290554 /* VoiceRecorder.swift in Sources */,
 				D0D24E95C24D1F7E7C27125A /* WidgetViews.swift in Sources */,
 				8182B39D1BEE5E5A94522AA2 /* Widgets.swift in Sources */,

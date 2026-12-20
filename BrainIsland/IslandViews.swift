@@ -726,6 +726,12 @@ struct Composer: View {
             }
             .padding(5).padding(.horizontal, 2)
             .background(RoundedRectangle(cornerRadius: 7).fill(P.surface2))
+            .contentShape(Rectangle())
+            .onTapGesture {
+              let media = model.draftFiles.filter { let x = Attachment(local: $0); return x.isImage || x.isVideo }
+              if media.contains(u) { MediaLightbox.shared.open(media.map { .file($0) }, at: media.firstIndex(of: u) ?? 0) }
+              else { NSWorkspace.shared.open(u) }
+            }
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -897,7 +903,14 @@ struct AttachmentStrip: View {
         if a.isImage || a.isVideo, !a.path.isEmpty {
           MediaImage(ref: .file(a.url)).frame(width: 64, height: 64)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .onTapGesture { NSWorkspace.shared.open(a.url) }
+            .contentShape(Rectangle())
+            .onTapGesture {
+              let media = atts.filter { ($0.isImage || $0.isVideo) && !$0.path.isEmpty }
+              MediaLightbox.shared.open(media.map { .file($0.url) }, at: media.firstIndex(of: a) ?? 0, captions: media.map { $0.name })
+            }
+            .help("תצוגה מהירה")
+        } else if a.isAudio, !a.path.isEmpty {
+          VoiceMessagePlayer(url: a.url)
         } else {
           HStack(spacing: 6) {
             Image(systemName: a.isAudio ? "waveform" : "doc").font(.system(size: 12)).foregroundStyle(P.sub)

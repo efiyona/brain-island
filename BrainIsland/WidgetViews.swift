@@ -98,6 +98,8 @@ struct PollWidget: View {
         if o["image"] != nil {
           MediaImage(ref: c.media(o["image"])).frame(height: 64).frame(maxWidth: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { if let r = c.media(o["image"]) { MediaLightbox.shared.open([r]) } }
             .overlay(alignment: .topLeading) {
               if chosen {
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
@@ -144,6 +146,8 @@ struct CompareWidget: View {
       if o["image"] != nil {
         MediaImage(ref: c.media(o["image"])).frame(height: 84).frame(maxWidth: .infinity)
           .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+          .contentShape(Rectangle())
+          .onTapGesture { if let r = c.media(o["image"]) { MediaLightbox.shared.open([r]) } }
           .overlay(alignment: .topLeading) {
             Text(tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
               .frame(width: 22, height: 22).background(Circle().fill(.black.opacity(0.4))).padding(6)
@@ -296,7 +300,7 @@ struct GalleryWidget: View {
       if let t = c.str("title") { Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text) }
       grid
       HStack(spacing: 2) {
-        TextButton(title: "פתח", icon: "arrow.up.left.and.arrow.down.right") { refs.forEach { NSWorkspace.shared.open($0.url) } }
+        TextButton(title: "פתח", icon: "arrow.up.left.and.arrow.down.right") { MediaLightbox.shared.open(refs, at: 0) }
         TextButton(title: "שמור להורדות", icon: "square.and.arrow.down") { saveAll() }
         Spacer()
         MetaText(text: saved ?? "\(refs.count) פריטים")
@@ -331,7 +335,8 @@ struct GalleryWidget: View {
     MediaImage(ref: ref).frame(maxWidth: .infinity, maxHeight: .infinity)
       .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
       .contentShape(Rectangle())
-      .onTapGesture { NSWorkspace.shared.open(ref.url) }
+      .onTapGesture { MediaLightbox.shared.open(refs, at: refs.firstIndex(of: ref) ?? 0) }
+      .help("תצוגה מהירה")
   }
   func saveAll() {
     let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/המוח")
@@ -665,6 +670,8 @@ struct LinkWidget: View {
         Spacer(minLength: 4)
         if c.payload["image"] != nil {
           MediaImage(ref: c.media(c.payload["image"])).frame(width: 72, height: 64).clipShape(RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+            .onTapGesture { if let r = c.media(c.payload["image"]) { MediaLightbox.shared.open([r]) } }
         } else if let metaImage {
           Image(nsImage: metaImage).resizable().scaledToFill().frame(width: 72, height: 64).clipShape(RoundedRectangle(cornerRadius: 7))
         }
