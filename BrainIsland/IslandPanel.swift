@@ -157,6 +157,7 @@ final class IslandController {
       return e
     }
     IslandController.current = self
+    KeyReturn.start()
     placePanel()
     panel.orderFrontRegardless()
   }
@@ -304,14 +305,21 @@ final class IslandController {
     let wasKey = panel.isKeyWindow
     let hadResponder = panel.firstResponder !== panel && panel.firstResponder != nil
     panel.makeFirstResponder(nil)
-    if wasKey || hadResponder || NSApp.isActive {
+    // Did the island hold the keyboard? Only then hand it back (if the user already clicked into another
+    // app, that app is key now and must keep focus).
+    let islandHeldKeyboard = wasKey || hadResponder
+    // Our own full window / settings / lightbox took over: never steal focus from it.
+    let ownOtherKey = NSApp.windows.contains { $0 !== panel && $0.isKeyWindow && $0.isVisible }
+    if islandHeldKeyboard && !ownOtherKey && !model.fullWindowOpen {
       KeyReturn.resign(panel)
+    } else if islandHeldKeyboard {
+      Log.info("collapse: keyboard kept by own window (full window / other), not returning focus")
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
       guard let self, self.model.mode == .collapsed else { return }
       if self.panel.firstResponder !== self.panel { self.panel.makeFirstResponder(nil) }
       let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
-      Log.info("after collapse key=\(self.panel.isKeyWindow) firstResponder=\(String(describing: type(of: self.panel.firstResponder as Any))) front=\(front)")
+      Log.info("after collapse key=\(self.panel.isKeyWindow) firstResponder=\(String(describing: type(of: self.panel.firstResponder as Any))) front=\(front) held=\(islandHeldKeyboard) helperKey=\(KeyReturn.helperIsKey) keyWin=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil")")
     }
   }
 
@@ -444,26 +452,88 @@ final class IslandController {
   }
 }
 
-/// Gives keyboard focus back to the previously active app without hiding the panel.
+/// Build 19: tracks the last active external app via NSWorkspace notifications (event driven, no polling),
+/// and hands keyboard focus back by briefly activating BrainIsland and yielding activation to that app.
+/// Plain prev.activate() was a no-op when prev was still the active app (a non-activating panel takes
+/// key status without activating BrainIsland), so the island stayed key after collapsing.
+@MainActor
 enum KeyReturn {
   static var previousApp: NSRunningApplication?
+  private static var started = false
+  private static var returning = false
+  private static var helper: NSPanel?
+  static var helperIsKey: Bool { helper?.isKeyWindow ?? false }
+  private static func keySwapWindow() -> NSPanel {
+    if let h = helper { return h }
+    let h = KeySwapPanel(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    h.isOpaque = false
+    h.backgroundColor = .clear
+    h.hasShadow = false
+    h.alphaValue = 0
+    h.ignoresMouseEvents = true
+    h.level = .statusBar
+    h.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+    helper = h
+    return h
+  }
+
+  private static func isExternal(_ a: NSRunningApplication) -> Bool {
+    a.processIdentifier != ProcessInfo.processInfo.processIdentifier && !a.isTerminated && a.activationPolicy != .prohibited
+  }
+
+  static func start() {
+    guard !started else { return }
+    started = true
+    noteFrontApp()
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+      guard let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+      MainActor.assumeIsolated {
+        if isExternal(a) { previousApp = a }
+      }
+    }
+  }
+
   static func noteFrontApp() {
-    if let a = NSWorkspace.shared.frontmostApplication, a.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+    if let a = NSWorkspace.shared.frontmostApplication, isExternal(a) {
       previousApp = a
     }
   }
-  static func resign(_ panel: NSPanel) {
+
+  static func target() -> NSRunningApplication? {
+    if let a = previousApp, !a.isTerminated { return a }
     let me = ProcessInfo.processInfo.processIdentifier
-    if previousApp == nil || previousApp?.isTerminated == true {
-      previousApp = NSWorkspace.shared.runningApplications.first { $0.isActive && $0.processIdentifier != me }
+    if let a = NSWorkspace.shared.frontmostApplication, a.processIdentifier != me, !a.isTerminated { return a }
+    if let a = NSWorkspace.shared.runningApplications.first(where: { $0.isActive && $0.processIdentifier != me }) { return a }
+    return NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
+  }
+
+  static func resign(_ panel: NSPanel) {
+    guard !returning else { return }
+    guard let a = target() else { return }
+    previousApp = a
+    returning = true
+    let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+    Log.info("focus return -> \(a.localizedName ?? "?") (front before=\(front), panelKey=\(panel.isKeyWindow), appActive=\(NSApp.isActive))")
+    // Activation is cooperative on macOS 14+: the active app yields to the target.
+    // If BrainIsland is not active (non-activating panel), become active first so the yield is ours to give.
+    // Make the island panel give up key status: an invisible 1x1 non-activating helper window becomes key
+    // for an instant (the island stays on screen, no blink), then the previous app is activated.
+    let helper = keySwapWindow()
+    helper.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.minY, width: 1, height: 1), display: false)
+    helper.makeKeyAndOrderFront(nil)
+    if !NSApp.isActive { NSApp.activate() }
+    NSApp.yieldActivation(to: a)
+    a.activate()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+      if panel.isKeyWindow, !a.isTerminated {
+        Log.info("focus return retry -> \(a.localizedName ?? "?")")
+        helper.makeKeyAndOrderFront(nil)
+        NSApp.yieldActivation(to: a)
+        a.activate()
+      }
+      helper.orderOut(nil)
+      returning = false
     }
-    if NSWorkspace.shared.frontmostApplication?.processIdentifier == me, previousApp == nil {
-      previousApp = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" }
-    }
-    // A non-activating panel stops being key once another app is activated; re-activating the
-    // app that was in front before the island took focus returns typing there, with no visual blink.
-    guard let a = previousApp, !a.isTerminated else { return }
-    a.activate(options: [])
   }
 }
 
@@ -494,4 +564,9 @@ struct OrbFrameReporter: NSViewRepresentable {
       DispatchQueue.main.async { OrbFrameRegistry.shared.frames[key] = screen }
     }
   }
+}
+
+/// Invisible helper that can take key status away from the island panel on collapse.
+private final class KeySwapPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
 }

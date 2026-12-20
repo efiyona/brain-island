@@ -75,6 +75,13 @@ struct IslandContainer: View {
   @State private var bigSize: CGSize = CGSize(width: 430, height: 327)
   @State private var mountCompact: Bool = false
   @State private var unmountWork: DispatchWorkItem? = nil
+  /// Build 19: true once the (re)mounted expanded content has been laid out hidden for one frame,
+  /// so its fade-in animates from 0 instead of appearing fully opaque on the first opening frame.
+  @State private var compactRevealed: Bool = false
+  /// Last measured expanded size. Kept across unmounts: when CompactIsland is removed its size
+  /// preference falls back to .zero, and losing the target made the opening frame jump straight
+  /// to the unconstrained expanded layout (the "small pill vanishes, big island pops in" glitch).
+  static var lastBigSize: CGSize = CGSize(width: 430, height: 327)
   var morphSize: CGSize? {
     let t = model.mode == .collapsed ? smallSize : bigSize
     return t.width > 20 && t.height > 10 ? t : nil
@@ -95,32 +102,52 @@ struct IslandContainer: View {
       .scaleEffect(collapsedShown ? 1 : 0.9, anchor: .top)
       .allowsHitTesting(collapsedShown)
       .accessibilityHidden(!collapsedShown)
-      .animation(collapsedShown ? .easeOut(duration: 0.18).delay(0.06) : .easeIn(duration: 0.08), value: collapsedShown)
+      .animation(collapsedShown ? .easeOut(duration: 0.18).delay(0.06) : .easeIn(duration: 0.14), value: collapsedShown)
       .animation(islandSpring, value: model.peek?.id)
       .fixedSize()
       .background(GeometryReader { g in Color.clear.preference(key: SmallSizeKey.self, value: g.size) })
 
       if mountCompact {
+        let compactShown = !collapsedShown && compactRevealed
         CompactIsland(model: model)
-          .opacity(collapsedShown ? 0 : 1)
-          .scaleEffect(collapsedShown ? 0.94 : 1, anchor: .top)
+          .opacity(compactShown ? 1 : 0)
+          .scaleEffect(compactShown ? 1 : 0.94, anchor: .top)
           .allowsHitTesting(!collapsedShown)
           .accessibilityHidden(collapsedShown)
-          .animation(collapsedShown ? .easeIn(duration: 0.09) : .easeOut(duration: 0.2).delay(0.05), value: collapsedShown)
+          .animation(collapsedShown ? .easeIn(duration: 0.12) : .easeOut(duration: 0.22).delay(0.04), value: compactShown)
           .fixedSize()
           .background(GeometryReader { g in Color.clear.preference(key: BigSizeKey.self, value: g.size) })
       }
     }
     .frame(width: morphSize?.width, height: morphSize?.height, alignment: .top)
     .onPreferenceChange(SmallSizeKey.self) { if $0 != smallSize { smallSize = $0 } }
-    .onPreferenceChange(BigSizeKey.self) { if $0 != bigSize { bigSize = $0 } }
+    .onPreferenceChange(BigSizeKey.self) { s in
+      guard s.width > 20, s.height > 10 else { return }   // ignore the .zero sent when CompactIsland unmounts
+      IslandContainer.lastBigSize = s
+      if s != bigSize { bigSize = s }
+    }
     .animation(model.mode == .collapsed ? islandCollapseSpring : islandSpring, value: model.mode)
-    .onAppear { mountCompact = model.mode != .collapsed }
+    .onAppear {
+      if bigSize != IslandContainer.lastBigSize { bigSize = IslandContainer.lastBigSize }
+      mountCompact = model.mode != .collapsed
+      compactRevealed = mountCompact
+    }
     .onChange(of: model.mode) { _, m in
       unmountWork?.cancel(); unmountWork = nil
       if m != .collapsed {
-        mountCompact = true
+        if mountCompact {
+          compactRevealed = true   // still mounted from a close in progress: crossfade right away
+        } else {
+          mountCompact = true
+          compactRevealed = false
+          // next runloop turn: the content exists (hidden) and its size is known → fade it in during the morph
+          DispatchQueue.main.async {
+            guard model.mode != .collapsed else { return }
+            compactRevealed = true
+          }
+        }
       } else {
+        compactRevealed = false
         let w = DispatchWorkItem { mountCompact = false }
         unmountWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
@@ -258,45 +285,48 @@ struct TaskOrb: View {
   var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title + " " + step) }
   var expanded: Bool { report && model.orbDetailId == task.id && model.mode == .collapsed }
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: expanded ? 16 : 18, style: .continuous)
+    let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
     ZStack(alignment: .top) {
-      // layout slot stays a circle; the glass morphs out of it into the detail card
-      Color.clear.frame(width: 36, height: 36)
-      ZStack(alignment: .top) {
-        ZStack {
-          Circle().stroke(P.borderStrong, lineWidth: 2.5).padding(1.5)
-          if let f = pct {
-            Circle().trim(from: 0, to: max(0.04, f))
-              .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-              .rotationEffect(.degrees(-90)).padding(1.5)
-          } else {
-            Circle().stroke(color.opacity(0.7), lineWidth: 2.5).padding(1.5)
-          }
-          Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.text)
+      // Build 19: the circular orb ALWAYS stays visible in its row; the detail card opens as a separate
+      // glass card underneath it (it no longer morphs out of / replaces the circle).
+      ZStack {
+        Circle().stroke(P.borderStrong, lineWidth: 2.5).padding(1.5)
+        if let f = pct {
+          Circle().trim(from: 0, to: max(0.04, f))
+            .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .rotationEffect(.degrees(-90)).padding(1.5)
+        } else {
+          Circle().stroke(color.opacity(0.7), lineWidth: 2.5).padding(1.5)
         }
-        .frame(width: 36, height: 36)
-        .opacity(expanded ? 0 : 1)
-        .scaleEffect(expanded ? 0.6 : 1)
-        .animation(expanded ? .easeIn(duration: 0.1) : .easeOut(duration: 0.18).delay(0.06), value: expanded)
-
-        OrbTaskDetail(model: model, task: t0)
-          .fixedSize()
-          .background(GeometryReader { g in Color.clear.onAppear { if report { model.orbDetailHeight = g.size.height } }.onChange(of: g.size.height) { _, h in if report { model.orbDetailHeight = h } } })
-          .opacity(expanded ? 1 : 0)
-          .scaleEffect(expanded ? 1 : 0.5, anchor: .top)
-          .allowsHitTesting(expanded)
-          .animation(expanded ? .easeOut(duration: 0.2).delay(0.05) : .easeIn(duration: 0.09), value: expanded)
+        Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.text)
       }
-      .frame(width: expanded ? 290 : 36, height: expanded ? model.orbDetailHeight : 36, alignment: .top)
-      .background(GlassBackground(radius: expanded ? 16 : 18).clipShape(shape))
-      .background(shape.fill(P.island.opacity(0.28)))
-      .overlay(shape.stroke(P.border, lineWidth: 1))
-      .clipShape(shape)
+      .frame(width: 36, height: 36)
+      .background(GlassBackground(radius: 18).clipShape(Circle()))
+      .background(Circle().fill(P.island.opacity(0.28)))
+      .overlay(Circle().stroke(expanded ? color.opacity(0.85) : P.border, lineWidth: expanded ? 1.5 : 1))
+      .clipShape(Circle())
       .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-      .contentShape(shape)
-      .background(Group { if report { OrbFrameReporter(id: expanded ? "detail" : "orb:" + task.id) } })
-      .offset(y: expanded ? 44 : 0)
-      .animation(expanded ? islandSpring : islandCollapseSpring, value: expanded)
+      .animation(.easeOut(duration: 0.18), value: expanded)
+      .background(Group { if report { OrbFrameReporter(id: "orb:" + task.id) } })
+
+      if report {
+        // detail card below the orb (8pt gap bridged by the hover zone, see IslandController.orbHover)
+        OrbTaskDetail(model: model, task: task)
+          .fixedSize()
+          .background(GeometryReader { g in Color.clear.onAppear { model.orbDetailHeight = g.size.height }.onChange(of: g.size.height) { _, h in model.orbDetailHeight = h } })
+          .background(GlassBackground(radius: 16).clipShape(cardShape))
+          .background(cardShape.fill(P.island.opacity(0.28)))
+          .overlay(cardShape.stroke(P.border, lineWidth: 1))
+          .clipShape(cardShape)
+          .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+          .background(Group { if expanded { OrbFrameReporter(id: "detail") } })
+          .opacity(expanded ? 1 : 0)
+          .scaleEffect(expanded ? 1 : 0.85, anchor: .top)
+          .offset(y: expanded ? 44 : 38)
+          .allowsHitTesting(expanded)
+          .accessibilityHidden(!expanded)
+          .animation(expanded ? islandSpring : islandCollapseSpring, value: expanded)
+      }
     }
     .frame(width: 36, height: 36, alignment: .top)
     .zIndex(expanded ? 5 : 0)
