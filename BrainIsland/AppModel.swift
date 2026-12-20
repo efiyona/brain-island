@@ -80,6 +80,10 @@ final class AppModel: ObservableObject {
   @Published var trayExpanded = false
   @Published var focusedBubble: String? = nil
   @Published var taskRotation = 0
+  /// Task orb hover: id of the task whose detail card is shown under the collapsed island (nil = none).
+  @Published var orbDetailId: String? = nil
+  @Published var orbDetailHeight: CGFloat = 220
+  var orbDetailTask: IslandMessage? { guard let id = orbDetailId else { return nil }; return activeTasks.first { $0.id == id } }
   @Published var searchActive = false
   @Published var searchText = ""
   @Published var updateAvailable = false

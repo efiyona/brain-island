@@ -179,3 +179,7 @@ final class DebugChannel {
     Log.info("debug dump msgs=\(arr.count) tray=\(tray.count) tasks=\(tasks.count)")
   }
 }
+
+extension DebugChannel {
+  static var isEnabledForLog: Bool { UserDefaults.standard.bool(forKey: "bi.testMode") }
+}

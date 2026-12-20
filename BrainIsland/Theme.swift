@@ -90,20 +90,18 @@ extension Health {
 
 enum BrainMood: Equatable { case idle, sending, thinking, reply, error }
 
-/// Brain icon whose animation reflects the message state. Idle = completely static (no animation running).
+/// Brain icon: the same clean SF Symbol "brain" as build 12, centered. Its own symbol layers animate by state
+/// (variable-color / pulse symbol effects), never scaling or moving the icon. Idle = static, no animation running.
 struct BrainGlyph: View {
   enum Style { case still, breathing, thinking }
   var size: CGFloat
   var style: Style = .still
   var model: AppModel? = nil
 
-  @State private var breathe = false
-  @State private var pulse = false
-  @State private var bounce = false
-  @State private var shake: CGFloat = 0
-  @State private var flash = false
-  @State private var glow = false
   @State private var lastUnread = 0
+  @State private var replyFlash = 0
+  @State private var sendFlash = 0
+  @State private var errorFlash = 0
 
   var mood: BrainMood {
     guard let m = model else { return style == .thinking ? .thinking : .idle }
@@ -118,83 +116,37 @@ struct BrainGlyph: View {
 
   var tint: Color {
     switch mood {
-    case .thinking: return flash ? P.text : St.waiting
-    case .sending: return flash ? P.accent : P.text
-    case .reply: return flash ? P.accent : P.text
+    case .thinking: return Color(red: 0.74, green: 0.62, blue: 1.0)
     case .error: return St.timeout
-    case .idle: return P.text
+    case .reply: return replyFlash > 0 ? P.accent : P.text
+    default: return P.text
     }
-  }
-
-  var scale: CGFloat {
-    var s: CGFloat = 1
-    if mood == .thinking { s *= breathe ? 1.10 : 0.96 }
-    if pulse { s *= 1.18 }
-    if bounce { s *= 1.22 }
-    return s
   }
 
   var body: some View {
-    ZStack {
+    let m = mood
+    ZStack(alignment: .center) {
       Circle().fill(P.surface2)
-      Circle().stroke(mood == .thinking ? St.waiting.opacity(glow ? 0.9 : 0.25) : P.borderStrong, lineWidth: mood == .thinking ? 1.6 : 1)
+      Circle().stroke(m == .thinking ? St.waiting.opacity(0.55) : P.borderStrong, lineWidth: 1)
       Image(systemName: "brain")
         .font(.system(size: size * 0.52, weight: .medium))
         .foregroundStyle(tint)
-        .scaleEffect(scale)
-        .offset(x: shake, y: pulse ? -size * 0.06 : 0)
-        .shadow(color: mood == .thinking ? St.waiting.opacity(glow ? 0.85 : 0.15) : (flash ? P.accent.opacity(0.8) : .clear),
-                radius: mood == .thinking ? (glow ? 6 : 1) : (flash ? 5 : 0))
-        .opacity(mood == .thinking && !breathe ? 0.82 : 1)
+        .symbolEffect(.variableColor.iterative.reversing, options: .repeating, isActive: m == .thinking)
+        .symbolEffect(.pulse, options: .repeating, isActive: m == .sending)
+        .symbolEffect(.pulse, value: replyFlash)
+        .symbolEffect(.pulse, value: errorFlash)
+        .shadow(color: m == .thinking ? St.waiting.opacity(0.7) : .clear, radius: 3)
     }
     .frame(width: size, height: size)
-    .onAppear { lastUnread = model?.unread ?? 0; syncBreathing() }
+    .onAppear { lastUnread = model?.unread ?? 0 }
     .onChange(of: mood) { old, new in
-      syncBreathing()
-      if new == .sending { sendPulse() }
-      if new == .error && old != .error { doShake() }
-      if new == .reply && old != .reply { doBounce() }
+      if new == .sending { sendFlash += 1 }
+      if new == .reply && old != .reply { replyFlash += 1 }
+      if new == .error && old != .error { errorFlash += 1 }
     }
     .onChange(of: model?.unread ?? 0) { _, u in
-      if u > lastUnread { doBounce() }
+      if u > lastUnread { replyFlash += 1 }
       lastUnread = u
-    }
-  }
-
-  private func syncBreathing() {
-    if mood == .thinking {
-      breathe = false; glow = false
-      withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) { breathe = true; glow = true }
-    } else {
-      // stop repeating animations completely
-      var t = Transaction(); t.disablesAnimations = true
-      withTransaction(t) { breathe = false; glow = false }
-      withAnimation(.easeOut(duration: 0.2)) { breathe = false; glow = false }
-    }
-  }
-
-  private func sendPulse() {
-    withAnimation(.spring(response: 0.22, dampingFraction: 0.5)) { pulse = true; flash = true }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-      withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { pulse = false }
-      withAnimation(.easeOut(duration: 0.5)) { flash = false }
-    }
-  }
-
-  private func doBounce() {
-    withAnimation(.spring(response: 0.25, dampingFraction: 0.45)) { bounce = true; flash = true }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-      withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) { bounce = false }
-      withAnimation(.easeOut(duration: 0.6)) { flash = false }
-    }
-  }
-
-  private func doShake() {
-    let seq: [CGFloat] = [-3, 3, -2, 2, 0]
-    for (i, v) in seq.enumerated() {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.06 * Double(i)) {
-        withAnimation(.easeInOut(duration: 0.06)) { shake = v }
-      }
     }
   }
 }

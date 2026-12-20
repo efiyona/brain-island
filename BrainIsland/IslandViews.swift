@@ -41,18 +41,24 @@ struct IslandRootView: View {
   @State private var pillWidth: CGFloat = 0
   var body: some View {
     VStack(spacing: 0) {
+      VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 6) {
         let showOrbs = model.mode == .collapsed && model.peek == nil && !model.activeTasks.isEmpty
         if showOrbs {
           // invisible mirror keeps the small pill centred on screen
-          TaskOrbs(model: model).hidden().accessibilityHidden(true).allowsHitTesting(false)
+          TaskOrbs(model: model, mirror: true).hidden().accessibilityHidden(true).allowsHitTesting(false)
         }
         IslandContainer(model: model)
+          .background(OrbFrameReporter(id: "pill"))
         if showOrbs {
           TaskOrbs(model: model)
             .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
         }
       }
+      }
+      .animation(islandSpring, value: model.orbDetailId)
+      .padding(.horizontal, model.orbDetailId != nil && model.mode == .collapsed ? 130 : 0)
+      .padding(.bottom, model.orbDetailId != nil && model.mode == .collapsed ? model.orbDetailHeight + 52 : 0)
       .animation(islandSpring, value: model.activeTasks.map(\.id))
       .animation(islandSpring, value: model.mode)
         .fixedSize(horizontal: false, vertical: true)
@@ -141,10 +147,11 @@ struct IslandContainer: View {
 /// Circular Liquid Glass task orbs beside the collapsed small pill: SF Symbol icon + progress ring.
 struct TaskOrbs: View {
   @ObservedObject var model: AppModel
+  var mirror = false
   var body: some View {
     let tasks = model.activeTasks
     HStack(spacing: 6) {
-      ForEach(Array(tasks.prefix(4))) { t in TaskOrb(model: model, task: t) }
+      ForEach(Array(tasks.prefix(4))) { t in TaskOrb(model: model, task: t, report: !mirror) }
       if tasks.count > 4 {
         Text("+\(tasks.count - 4)").font(.system(size: 11, weight: .bold)).foregroundStyle(P.text)
           .frame(width: 36, height: 36)
@@ -213,6 +220,7 @@ enum TaskIcon {
 struct TaskOrb: View {
   @ObservedObject var model: AppModel
   let task: IslandMessage
+  var report = true
   var p: JSON { task.payload ?? .object([:]) }
   var state: String { (p["state"]?.string ?? "active").lowercased() }
   var steps: [JSON] { p["steps"]?.array ?? [] }
@@ -241,28 +249,162 @@ struct TaskOrb: View {
     }
   }
   var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title + " " + step) }
+  var expanded: Bool { report && model.orbDetailId == task.id && model.mode == .collapsed }
   var body: some View {
-    ZStack {
-      Circle().stroke(P.borderStrong, lineWidth: 2.5).padding(1.5)
-      if let f = pct {
-        Circle().trim(from: 0, to: max(0.04, f))
-          .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-          .rotationEffect(.degrees(-90)).padding(1.5)
-      } else {
-        Circle().stroke(color.opacity(0.7), lineWidth: 2.5).padding(1.5)
+    let shape = RoundedRectangle(cornerRadius: expanded ? 16 : 18, style: .continuous)
+    ZStack(alignment: .top) {
+      // layout slot stays a circle; the glass morphs out of it into the detail card
+      Color.clear.frame(width: 36, height: 36)
+      ZStack(alignment: .top) {
+        ZStack {
+          Circle().stroke(P.borderStrong, lineWidth: 2.5).padding(1.5)
+          if let f = pct {
+            Circle().trim(from: 0, to: max(0.04, f))
+              .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+              .rotationEffect(.degrees(-90)).padding(1.5)
+          } else {
+            Circle().stroke(color.opacity(0.7), lineWidth: 2.5).padding(1.5)
+          }
+          Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.text)
+        }
+        .frame(width: 36, height: 36)
+        .opacity(expanded ? 0 : 1)
+        .scaleEffect(expanded ? 0.6 : 1)
+        .animation(expanded ? .easeIn(duration: 0.1) : .easeOut(duration: 0.18).delay(0.06), value: expanded)
+
+        OrbTaskDetail(model: model, task: t0)
+          .fixedSize()
+          .background(GeometryReader { g in Color.clear.onAppear { if report { model.orbDetailHeight = g.size.height } }.onChange(of: g.size.height) { _, h in if report { model.orbDetailHeight = h } } })
+          .opacity(expanded ? 1 : 0)
+          .scaleEffect(expanded ? 1 : 0.5, anchor: .top)
+          .allowsHitTesting(expanded)
+          .animation(expanded ? .easeOut(duration: 0.2).delay(0.05) : .easeIn(duration: 0.09), value: expanded)
       }
-      Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.text)
+      .frame(width: expanded ? 290 : 36, height: expanded ? model.orbDetailHeight : 36, alignment: .top)
+      .background(GlassBackground(radius: expanded ? 16 : 18).clipShape(shape))
+      .background(shape.fill(P.island.opacity(0.28)))
+      .overlay(shape.stroke(P.border, lineWidth: 1))
+      .clipShape(shape)
+      .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+      .contentShape(shape)
+      .background(Group { if report { OrbFrameReporter(id: expanded ? "detail" : "orb:" + task.id) } })
+      .offset(y: expanded ? 44 : 0)
+      .animation(expanded ? islandSpring : islandCollapseSpring, value: expanded)
     }
-    .frame(width: 36, height: 36)
-    .background(GlassBackground(radius: 18).clipShape(Circle()))
-    .background(Circle().fill(P.island.opacity(0.28)))
-    .overlay(Circle().stroke(P.border, lineWidth: 1))
-    .clipShape(Circle())
-    .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-    .contentShape(Circle())
+    .frame(width: 36, height: 36, alignment: .top)
+    .zIndex(expanded ? 5 : 0)
     .help(title + " — " + step)
     .accessibilityLabel(title + " — " + step)
-    .onTapGesture { model.openPinned() }
+  }
+  var t0: IslandMessage { task }
+}
+
+struct OrbTaskDetail: View {
+  @ObservedObject var model: AppModel
+  let task: IslandMessage
+  var p: JSON { task.payload ?? .object([:]) }
+  var state: String { (p["state"]?.string ?? "active").lowercased() }
+  var steps: [JSON] { p["steps"]?.array ?? [] }
+  func stepStatus(_ s: JSON) -> String { (s["status"]?.string ?? s["s"]?.string ?? "pending").lowercased() }
+  func stepLabel(_ s: JSON) -> String { s.string ?? s["label"]?.string ?? s["title"]?.string ?? "" }
+  var title: String { p["title"]?.string ?? p["name"]?.string ?? "משימה" }
+  var color: Color {
+    switch state {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
+    case "stuck", "failed": return St.failed
+    case "done": return St.delivered
+    default: return P.accent
+    }
+  }
+  var stateLabel: String {
+    switch state {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return "מחכה לך"
+    case "stuck": return "תקוע"
+    case "failed": return "נכשל"
+    case "done": return "הושלם"
+    case "waiting-on-third-party", "waiting_on_third_party": return "מחכה לגורם שלישי"
+    default: return "בעבודה"
+    }
+  }
+  var pct: Double? {
+    if let v = p["pct"]?.double ?? p["progress"]?.double { return min(1, max(0, v > 1 ? v / 100 : v)) }
+    guard !steps.isEmpty else { return nil }
+    return Double(steps.filter { stepStatus($0) == "done" }.count) / Double(steps.count)
+  }
+  var currentStep: String {
+    if let c = p["current"]?.string ?? p["currentStep"]?.string { return c }
+    if let a = steps.first(where: { ["active", "current", "running"].contains(stepStatus($0)) }) { return stepLabel(a) }
+    return ""
+  }
+  var icon: String { TaskIcon.resolve(icon: p["icon"]?.string, text: title + " " + currentStep) }
+  func openInChat() {
+    model.orbDetailId = nil
+    model.openThread(model.threadOf(task))
+    model.openPinned()
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color)
+          .frame(width: 26, height: 26).background(Circle().fill(color.opacity(0.15)))
+        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text).lineLimit(2)
+        Spacer(minLength: 6)
+        Text(stateLabel).font(.system(size: 10.5, weight: .medium)).foregroundStyle(color)
+          .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(color.opacity(0.14)))
+      }
+      if let f = pct { ProgressBar(fraction: f, color: color) }
+      if !steps.isEmpty {
+        VStack(alignment: .leading, spacing: 4) {
+          ForEach(steps.indices, id: \.self) { i in
+            let st = stepStatus(steps[i])
+            HStack(spacing: 7) {
+              Image(systemName: st == "done" ? "checkmark.circle.fill" : (["active", "current", "running"].contains(st) ? "circle.inset.filled" : "circle"))
+                .font(.system(size: 11)).foregroundStyle(st == "done" ? St.delivered : (st == "pending" || st == "future" ? P.muted : color))
+              Text(stepLabel(steps[i])).font(.system(size: 12, weight: ["active", "current", "running"].contains(st) ? .medium : .regular))
+                .foregroundStyle(st == "pending" || st == "future" ? P.sub : P.text)
+                .strikethrough(st == "done", color: P.muted)
+            }
+          }
+        }
+      }
+      if let cur = p["current"]?.string ?? p["currentStep"]?.string { MetaText(text: "עכשיו: " + cur) }
+      if let q = p["waitingForEfi"]?["q"]?.string ?? p["question"]?.string, state.hasPrefix("waiting") {
+        Text(q).font(.system(size: 12)).foregroundStyle(P.text).padding(7)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(RoundedRectangle(cornerRadius: 8).fill(St.timeout.opacity(0.1)))
+      }
+      if let r = p["reason"]?.string, state == "stuck" || state == "failed" {
+        Text(r).font(.system(size: 12)).foregroundStyle(St.failed).fixedSize(horizontal: false, vertical: true)
+      }
+      let outs = p["outputs"]?.array ?? []
+      if !outs.isEmpty {
+        VStack(alignment: .leading, spacing: 3) {
+          ForEach(outs.indices, id: \.self) { i in
+            let o = outs[i]
+            let s = o.string ?? o["url"]?.string ?? o["path"]?.string ?? o["title"]?.string ?? ""
+            Button {
+              if let u = URL(string: s), u.scheme?.hasPrefix("http") == true { NSWorkspace.shared.open(u) }
+              else if s.hasPrefix("/") || s.hasPrefix("~") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: (s as NSString).expandingTildeInPath)]) }
+            } label: {
+              Label(o["title"]?.string ?? (s as NSString).lastPathComponent, systemImage: s.hasPrefix("http") ? "link" : "doc")
+                .font(.system(size: 11.5)).foregroundStyle(P.accent).lineLimit(1)
+            }.buttonStyle(.plain)
+          }
+        }
+      }
+      HStack(spacing: 8) {
+        if let eta = p["eta"]?.string { MetaText(text: "צפוי: " + eta) }
+        MetaText(text: "עודכן " + timeString(task.date))
+        Spacer()
+        Button { openInChat() } label: {
+          Label("פתח בשיחה", systemImage: "arrow.up.left.and.arrow.down.right").font(.system(size: 11, weight: .medium)).foregroundStyle(P.accent)
+        }.buttonStyle(.plain)
+      }
+    }
+    .padding(12)
+    .frame(width: 290)
+    .contentShape(Rectangle())
+    .onTapGesture { openInChat() }
   }
 }
 

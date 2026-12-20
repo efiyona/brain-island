@@ -52,6 +52,7 @@ final class IslandHostingView: NSHostingView<IslandRootView> {
   override func hitTest(_ point: NSPoint) -> NSView? {
     let local = convert(point, from: superview)
     guard let r = islandRect?(), r.contains(local) else { return nil }
+    if let c = IslandController.current, !c.hostPointInIsland(local) { return nil }
     return super.hitTest(point)
   }
 }
@@ -206,6 +207,28 @@ final class IslandController {
     return CGRect(x: x, y: y, width: s.width, height: s.height).insetBy(dx: -4, dy: -4)
   }
 
+
+  /// When collapsed with task orbs, the invisible mirror orbs on the other side must NOT count as the island.
+  func collapsedHitFrames() -> [CGRect]? {
+    guard model.mode == .collapsed, model.peek == nil, !model.activeTasks.isEmpty else { return nil }
+    let f = OrbFrameRegistry.shared.frames
+    guard let pill = f["pill"], pill.width > 10 else { return nil }
+    var out = [pill.insetBy(dx: -4, dy: -4)]
+    for (k, v) in f where k.hasPrefix("orb:") { out.append(v.insetBy(dx: -3, dy: -4)) }
+    if model.orbDetailId != nil, let d = f["detail"] { out.append(d.insetBy(dx: -4, dy: -4)) }
+    return out
+  }
+  func pointInIsland(_ p: NSPoint) -> Bool {
+    if let fr = collapsedHitFrames() { return fr.contains { $0.contains(p) } }
+    return islandScreenRect().contains(p)
+  }
+  func hostPointInIsland(_ hostPoint: NSPoint) -> Bool {
+    if collapsedHitFrames() != nil {
+      let scr = panel.convertToScreen(NSRect(origin: host.convert(hostPoint, to: nil), size: .zero)).origin
+      return pointInIsland(scr)
+    }
+    return islandRectInHost().insetBy(dx: -8, dy: -8).contains(hostPoint)
+  }
   private func islandScreenRect() -> CGRect {
     let r = islandRectInHost()
     let inWindow = host.convert(r, to: nil)
@@ -226,7 +249,7 @@ final class IslandController {
     guard hypot(location.x - d.x, location.y - d.y) < 6 else { return }
     guard model.mode == .collapsed || model.mode == .hover else { return }
     let lp = host.convert(location, from: nil)
-    guard islandRectInHost().insetBy(dx: -8, dy: -8).contains(lp) else { Log.d("click-expand skipped (outside island rect)"); return }
+    guard hostPointInIsland(lp) else { Log.d("click-expand skipped (outside island rect)"); return }
     if startMode == .hover || model.mode == .hover {
       // let interactive controls in the compact view keep their own clicks
       var v: NSView? = host.hitTest(host.superview?.convert(location, from: nil) ?? location)
@@ -243,6 +266,14 @@ final class IslandController {
       }
     }
     if model.mode == .collapsed {
+      let sp = NSEvent.mouseLocation
+      let fr = OrbFrameRegistry.shared.frames
+      if fr.contains(where: { $0.key.hasPrefix("orb:") && $0.value.insetBy(dx: -3, dy: -3).contains(sp) }) || (model.orbDetailId != nil && (fr["detail"]?.contains(sp) ?? false)) {
+        Log.d("click on task orb/detail: chat not opened")
+        return
+      }
+    }
+    if model.mode == .collapsed {
       Log.info("click-open hover view from collapsed")
       model.openPinned()
     } else {
@@ -256,7 +287,7 @@ final class IslandController {
     if began { scrollAccum = 0 }
     // only a swipe on the collapsed pill opens; scrolling inside the expanded island must scroll the chat
     guard model.mode == .collapsed else { scrollAccum = 0; return }
-    guard islandRectInHost().insetBy(dx: -8, dy: -8).contains(host.convert(location, from: nil)) else { return }
+    guard hostPointInIsland(host.convert(location, from: nil)) else { return }
     scrollAccum += abs(dy) >= abs(dx) ? dy : dx
     if abs(scrollAccum) > 24 {
       scrollAccum = 0
@@ -321,8 +352,49 @@ final class IslandController {
     return ok
   }
 
+  private var detailHideWork: DispatchWorkItem?
+  /// Hover over a task orb / its detail card shows that task's details instead of expanding the chat.
+  private func orbHover(_ mouse: NSPoint) -> Bool {
+    guard model.mode == .collapsed, model.peek == nil else { return false }
+    let frames = OrbFrameRegistry.shared.frames
+    if let hit = frames.first(where: { $0.key.hasPrefix("orb:") && $0.value.insetBy(dx: -3, dy: -4).contains(mouse) }) {
+      detailHideWork?.cancel(); detailHideWork = nil
+      let id = String(hit.key.dropFirst(4))
+      if model.orbDetailId != id { withAnimation(islandSpring) { model.orbDetailId = id } }
+      return true
+    }
+    if model.orbDetailId != nil {
+      let inDetail = frames["detail"]?.insetBy(dx: -6, dy: -6).contains(mouse) ?? false
+      let inOrbZone = frames.first { $0.key.hasPrefix("orb:") } != nil && islandScreenRect().contains(mouse) && !(frames["pill"]?.insetBy(dx: -2, dy: -2).contains(mouse) ?? false)
+      if inDetail || inOrbZone { detailHideWork?.cancel(); detailHideWork = nil; return true }
+      if (frames["pill"]?.contains(mouse) ?? false) {
+        detailHideWork?.cancel(); detailHideWork = nil
+        withAnimation(islandCollapseSpring) { model.orbDetailId = nil }
+        return false
+      }
+      if detailHideWork == nil {
+        let w = DispatchWorkItem { [weak self] in
+          guard let self else { return }
+          self.detailHideWork = nil
+          withAnimation(islandCollapseSpring) { self.model.orbDetailId = nil }
+        }
+        detailHideWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.13, execute: w)
+      }
+      return true
+    }
+    return false
+  }
+
   func checkHover() {
-    let inside = islandScreenRect().contains(NSEvent.mouseLocation)
+    let mouse = NSEvent.mouseLocation
+    if orbHover(mouse) {
+      if hoverInside { hoverInside = false; model.setHover(false) }
+      hoverPoll?.invalidate(); hoverPoll = nil
+      updateMousePassthrough()
+      return
+    }
+    let inside = pointInIsland(mouse)
     if inside != hoverInside {
       hoverInside = inside
       Log.d("hover \(inside ? "enter" : "leave") mode=\(model.mode)")
@@ -341,7 +413,8 @@ final class IslandController {
 
   /// Outside the island the panel ignores clicks (they reach the app underneath).
   func updateMousePassthrough() {
-    let inside = islandScreenRect().insetBy(dx: -8, dy: -8).contains(NSEvent.mouseLocation)
+    let m = NSEvent.mouseLocation
+    let inside = collapsedHitFrames() != nil ? pointInIsland(m) : islandScreenRect().insetBy(dx: -8, dy: -8).contains(m)
     let ignore = !inside && !model.dropTargeted && model.mode != .expanded
     if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
   }
@@ -391,5 +464,34 @@ enum KeyReturn {
     // app that was in front before the island took focus returns typing there, with no visual blink.
     guard let a = previousApp, !a.isTerminated else { return }
     a.activate(options: [])
+  }
+}
+
+/// Screen-space frames of the task orbs ("orb:<id>"), the small pill ("pill") and the orb detail card ("detail").
+@MainActor
+final class OrbFrameRegistry {
+  static let shared = OrbFrameRegistry()
+  var frames: [String: CGRect] = [:]
+}
+
+struct OrbFrameReporter: NSViewRepresentable {
+  let id: String
+  func makeNSView(context: Context) -> ReporterView { let v = ReporterView(); v.id = id; return v }
+  func updateNSView(_ v: ReporterView, context: Context) { v.id = id; v.report() }
+  static func dismantleNSView(_ v: ReporterView, coordinator: ()) {
+    let id = v.id
+    MainActor.assumeIsolated { OrbFrameRegistry.shared.frames[id] = nil }
+  }
+  final class ReporterView: NSView {
+    var id = ""
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func layout() { super.layout(); report() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); report() }
+    func report() {
+      guard let w = window, !id.isEmpty else { return }
+      let screen = w.convertToScreen(convert(bounds, to: nil))
+      let key = id
+      DispatchQueue.main.async { OrbFrameRegistry.shared.frames[key] = screen }
+    }
   }
 }
