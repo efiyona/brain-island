@@ -160,7 +160,6 @@ final class AppModel: ObservableObject {
   @Published var draftFiles: [URL] = [] { didSet { defaults.set(draftFiles.map { $0.path }, forKey: "bi.draftFiles") } }
   @Published var dropTargeted = false
   @Published var focusTick = 0
-  @Published var clipboardItem: ClipboardSuggestion? = nil
   let voice = VoiceRecorder()
   private var voiceBag: AnyCancellable?
   private var voiceKeyMonitor: Any?
@@ -724,38 +723,10 @@ final class AppModel: ObservableObject {
     Log.info("queued msg id=\(pid) len=\(text.count) files=\(files.count) delay=\(settings.sendDelay)s")
   }
 
-  // MARK: smart clipboard (on-demand only, 0% idle CPU)
-  func refreshClipboard() {
-    clipboardItem = SmartClipboard.shared.check()
-  }
-
-  func dismissClipboardSuggestion() {
-    SmartClipboard.shared.markConsumed()
-    withAnimation(.easeOut(duration: 0.15)) { clipboardItem = nil }
-  }
-
-  func applyClipboardSuggestion() {
-    guard let item = clipboardItem else { return }
-    SmartClipboard.shared.markConsumed()
-    withAnimation(.easeOut(duration: 0.15)) { clipboardItem = nil }
-    switch item {
-    case .files(let urls, _):
-      for u in urls where !draftFiles.contains(u) && fileOK(u) { draftFiles.append(u) }
-    case .image(let img, _):
-      if let u = SmartClipboard.shared.saveImageToTempPNG(img), !draftFiles.contains(u) && fileOK(u) {
-        draftFiles.append(u)
-      }
-    case .url(let s, _):
-      draft = draft.isEmpty ? s : (draft + " " + s)
-    }
-    focusTick += 1
-  }
-
+  // MARK: explicit ⌘V paste of files/images (no automatic clipboard detection)
   func pasteFromClipboardIfMedia() -> Bool {
     if let urls = SmartClipboard.shared.fileURLs(), !urls.isEmpty {
       for u in urls where !draftFiles.contains(u) && fileOK(u) { draftFiles.append(u) }
-      SmartClipboard.shared.markConsumed()
-      clipboardItem = nil
       return true
     }
     let pb = NSPasteboard.general
@@ -763,8 +734,6 @@ final class AppModel: ObservableObject {
     if !hasPlainText, let img = SmartClipboard.shared.image(from: pb),
        let u = SmartClipboard.shared.saveImageToTempPNG(img), fileOK(u) {
       draftFiles.append(u)
-      SmartClipboard.shared.markConsumed()
-      clipboardItem = nil
       return true
     }
     return false
@@ -1169,7 +1138,6 @@ final class AppModel: ObservableObject {
       unread = 0
       onModeChange?()
     }
-    refreshClipboard()
     if focus { focusTick += 1; IslandController.current?.focusComposerSoon() }
     requestScrollToBottom()
   }
@@ -1182,7 +1150,6 @@ final class AppModel: ObservableObject {
       unread = 0
       onModeChange?()
     }
-    refreshClipboard()
     Log.info("opened by click/swipe (pinned hover view)")
     requestScrollToBottom()
   }
@@ -1207,7 +1174,6 @@ final class AppModel: ObservableObject {
         self.unread = 0
         self.onModeChange?()
         self.focusTick += 1
-        self.refreshClipboard()
         Log.d("hover expand -> focus composer")
         self.requestScrollToBottom()
       } else if !inside, self.mode == .hover, !self.pinnedOpen, !self.dropTargeted, !self.modalOpen, !self.voice.isRecording {

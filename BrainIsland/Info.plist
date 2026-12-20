@@ -19,17 +19,17 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>17</string>
+	<string>18</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>המוח שולח את ההודעות שלך למוח דרך אפליקציית Messages</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>המוח השני משתמש במיקרופון להקלטת הודעות קוליות</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Efi Yona</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>המוח השני משתמש במיקרופון להקלטת הודעות קוליות</string>
 	<key>NSServices</key>
 	<array>
 		<dict>

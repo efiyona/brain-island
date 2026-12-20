@@ -1,54 +1,11 @@
 import AppKit
 import Foundation
 
-enum ClipboardSuggestion: Equatable {
-  case image(NSImage, label: String)
-  case files([URL], label: String)
-  case url(String, label: String)
-
-  var label: String {
-    switch self {
-    case .image(_, let l), .files(_, let l), .url(_, let l): return l
-    }
-  }
-  var icon: String {
-    switch self {
-    case .image: return "photo"
-    case .files: return "doc"
-    case .url: return "link"
-    }
-  }
-}
-
-/// On-demand clipboard inspector. Zero background timers or polling — checked only on expand/window activate.
+/// Helpers for explicit ⌘V paste of files/images into the composer.
+/// The smart clipboard suggestion chip was removed (build 18): nothing inspects the clipboard automatically.
 @MainActor
 final class SmartClipboard {
   static let shared = SmartClipboard()
-  private var consumedChangeCount: Int = -1
-
-  func check() -> ClipboardSuggestion? {
-    let pb = NSPasteboard.general
-    let cc = pb.changeCount
-    guard cc != consumedChangeCount else { return nil }
-    if let urls = fileURLs(from: pb), !urls.isEmpty {
-      let lbl = urls.count == 1 ? "הדבק קובץ: " + urls[0].lastPathComponent : "הדבק \(urls.count) קבצים"
-      return .files(urls, label: lbl)
-    }
-    if let img = image(from: pb) {
-      return .image(img, label: "הדבק צילום מסך")
-    }
-    if let str = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-       !str.contains("\n"), str.count < 2048,
-       let u = URL(string: str), let scheme = u.scheme?.lowercased(),
-       (scheme == "http" || scheme == "https"), let host = u.host, !host.isEmpty {
-      return .url(str, label: "הדבק קישור: " + host)
-    }
-    return nil
-  }
-
-  func markConsumed() {
-    consumedChangeCount = NSPasteboard.general.changeCount
-  }
 
   func fileURLs(from pb: NSPasteboard = .general) -> [URL]? {
     guard let objs = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else { return nil }

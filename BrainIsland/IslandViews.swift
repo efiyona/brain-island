@@ -737,33 +737,6 @@ struct Composer: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      if let clip = model.clipboardItem, !model.voice.isRecording {
-        HStack(spacing: 8) {
-          Button { model.applyClipboardSuggestion() } label: {
-            HStack(spacing: 6) {
-              if case .image(let img, _) = clip {
-                Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
-                  .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 4))
-              } else {
-                Image(systemName: clip.icon).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.accent)
-              }
-              Text(clip.label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.text).lineLimit(1)
-            }
-          }
-          .buttonStyle(.plain)
-          Spacer(minLength: 4)
-          Button { model.dismissClipboardSuggestion() } label: {
-            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.sub)
-              .frame(width: 18, height: 18)
-          }
-          .buttonStyle(.plain)
-          .help("סגור")
-        }
-        .padding(.horizontal, 9).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.accentSoft))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(P.accent.opacity(0.35), lineWidth: 1))
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-      }
       if model.voice.isRecording {
         HStack(spacing: 8) {
           Button { model.cancelVoiceRecording() } label: {

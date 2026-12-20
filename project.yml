@@ -21,7 +21,7 @@ targets:
         CFBundleDisplayName: "המוח"
         CFBundleName: "המוח"
         CFBundleShortVersionString: "1.1"
-        CFBundleVersion: "17"
+        CFBundleVersion: "18"
         CFBundleDevelopmentRegion: he
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
