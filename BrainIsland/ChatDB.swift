@@ -101,7 +101,7 @@ final class ChatDB {
     }
   }
 
-  private let cols = "m.ROWID AS rid, m.guid AS guid, m.text AS text, m.attributedBody AS ab, m.is_from_me AS me, m.date AS date, m.is_delivered AS del, m.is_sent AS sent, m.error AS err, m.cache_has_attachments AS att, m.associated_message_type AS amt, m.item_type AS itype, m.service AS svcm"
+  private let cols = "m.ROWID AS rid, m.guid AS guid, m.text AS text, m.attributedBody AS ab, m.is_from_me AS me, m.date AS date, m.is_delivered AS del, m.is_sent AS sent, m.error AS err, m.cache_has_attachments AS att, m.associated_message_type AS amt, m.item_type AS itype, m.service AS svcm, m.associated_message_guid AS amg, m.associated_message_emoji AS ame"
   private let joins = "FROM message m JOIN chat_message_join cmj ON cmj.message_id = m.ROWID JOIN chat c ON c.ROWID = cmj.chat_id"
 
   func messages(chat: String, after: Int64, limit: Int = 400) -> [DBMessage]? {
@@ -156,7 +156,8 @@ final class ChatDB {
                      fromMe: (r["me"] as? Int64 ?? 0) != 0, date: Self.date(r["date"]),
                      delivered: (r["del"] as? Int64 ?? 0) != 0, sent: (r["sent"] as? Int64 ?? 0) != 0,
                      error: Int(r["err"] as? Int64 ?? 0), hasAttachments: (r["att"] as? Int64 ?? 0) != 0,
-                     assocType: Int(r["amt"] as? Int64 ?? 0), itemType: Int(r["itype"] as? Int64 ?? 0), service: r["svcm"] as? String ?? "")
+                     assocType: Int(r["amt"] as? Int64 ?? 0), itemType: Int(r["itype"] as? Int64 ?? 0), service: r["svcm"] as? String ?? "",
+                     assocGuid: r["amg"] as? String ?? "", assocEmoji: r["ame"] as? String ?? "")
   }
 
   /// Extracts the plain string from a typedstream-archived NSAttributedString (message.attributedBody).

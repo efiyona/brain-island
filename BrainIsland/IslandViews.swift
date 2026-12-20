@@ -1000,6 +1000,13 @@ struct UserBubble: View {
       .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke([.failed, .timeout].contains(msg.status) ? msg.status.color.opacity(0.5) : P.border, lineWidth: 1))
       HStack(spacing: 6) {
         Text(BITime.hm.string(from: msg.date)).font(.system(size: 10)).monospacedDigit().foregroundStyle(P.muted)
+        if let e = msg.reaction {
+          Text(e).font(.system(size: 10))
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Capsule().fill(P.surface2))
+            .overlay(Capsule().stroke(P.border, lineWidth: 0.5))
+            .help(model.brainName + " הגיב להודעה")
+        }
         StatusTicks(status: msg.status, note: msg.statusNote).id(msg.status)
         if msg.status == .cancelled { Text("בוטל").font(.system(size: 10.5)).foregroundStyle(P.muted) }
         if let n = msg.statusNote, !n.isEmpty, msg.status == .failed || msg.status == .timeout {

@@ -426,6 +426,10 @@ final class AppModel: ObservableObject {
 
   // MARK: ingest
   func ingest(_ r: DBMessage, historical: Bool) {
+    if (2000...2006).contains(r.assocType) || (3000...3006).contains(r.assocType) {
+      handleTapback(r, historical: historical)
+      return
+    }
     if r.assocType != 0 || r.itemType != 0 { return }
     if seenRows.contains(r.rowid) { return }
     seenRows.insert(r.rowid)
@@ -467,6 +471,7 @@ final class AppModel: ObservableObject {
       let sameId = messages.indices.filter { messages[$0].kind == .user && messages[$0].protoId == h.id }
       if let i = sameId.first(where: { messages[$0].rowid == nil }) ?? sameId.first(where: { messages[$0].rowid == r.rowid }) {
         if messages[i].rowid == nil { messages[i].rowid = r.rowid }
+        messages[i].guid = r.guid
         applyRowStatus(i, delivered: r.delivered, error: r.error)
       } else {
         // Build 21: a leading task-context line becomes bubble metadata and is not shown as text.
@@ -479,6 +484,7 @@ final class AppModel: ObservableObject {
           return n
         }
         var m = IslandMessage(id: "r\(r.rowid)", protoId: h.id, kind: .user, fromMe: true, type: "msg", text: text, date: r.date, rowid: r.rowid)
+        m.guid = r.guid
         m.replyTo = h.re
         m.taskContextId = ctx?.id
         m.taskContextTitle = ctx?.title
@@ -1591,6 +1597,51 @@ extension AppModel {
       messages[i].status = .replied
       messages[i].statusNote = nil
     }
+  }
+
+  /// Build 24: MOACH acknowledges with an iMessage tapback. Never shown as a bubble; marks Efi's message
+  /// as answered (so "ממתין…" clears) and stores the reaction emoji on that bubble.
+  func handleTapback(_ r: DBMessage, historical: Bool) {
+    if seenRows.contains(r.rowid) { return }
+    seenRows.insert(r.rowid)
+    guard !r.fromMe else { return }
+    let remove = r.assocType >= 3000
+    let kind = remove ? r.assocType - 1000 : r.assocType
+    let emoji: String = {
+      switch kind {
+      case 2000: return "❤️"
+      case 2001: return "👍"
+      case 2002: return "👎"
+      case 2003: return "😂"
+      case 2004: return "‼️"
+      case 2005: return "❓"
+      default: return r.assocEmoji.isEmpty ? "👍" : r.assocEmoji
+      }
+    }()
+    var target: Int? = nil
+    // 1) by guid: associated_message_guid is "p:<part>/<guid>" or "bp:<guid>"
+    var g = r.assocGuid
+    if let slash = g.lastIndex(of: "/") { g = String(g[g.index(after: slash)...]) }
+    if g.hasPrefix("bp:") { g = String(g.dropFirst(3)) }
+    if !g.isEmpty { target = messages.lastIndex { $0.kind == .user && $0.guid == g } }
+    // 2) by protocol id quoted in the tapback text
+    if target == nil, let parsed = BIProtocol.parse(r.text.components(separatedBy: "\u{201C}").last?.components(separatedBy: "\u{201D}").first ?? r.text) ?? BIProtocol.parse(r.text) {
+      target = messages.lastIndex { $0.kind == .user && $0.protoId == parsed.header.id }
+    }
+    if target == nil, let q1 = r.text.firstIndex(of: "\u{201C}") {
+      let inner = String(r.text[r.text.index(after: q1)...])
+      if let parsed = BIProtocol.parse(inner) { target = messages.lastIndex { $0.kind == .user && $0.protoId == parsed.header.id } }
+    }
+    if let i = target { messages[i].reaction = remove ? nil : emoji }
+    if !remove {
+      if let i = target, [.sent, .delivered, .waiting, .timeout, .queued, .sending].contains(messages[i].status) {
+        messages[i].status = .replied
+        messages[i].statusNote = nil
+      }
+      // Same rule as any inbound content from MOACH: earlier waiting messages are answered too.
+      markAnswered(before: r.date)
+    }
+    if !historical { Log.info("tapback \(remove ? "removed" : emoji) target=\(target.map { messages[$0].protoId } ?? "?")") }
   }
 
   /// Plays a newly arrived voice message / audio attachment / audio player card once (never historical ones).

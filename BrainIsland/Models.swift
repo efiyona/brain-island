@@ -50,6 +50,10 @@ struct IslandMessage: Identifiable, Equatable {
   /// Build 21: task context (task orb click) this message was written about.
   var taskContextId: String? = nil
   var taskContextTitle: String? = nil
+  /// Build 24: iMessage guid of this message's chat.db row (to match tapbacks).
+  var guid: String? = nil
+  /// Build 24: tapback emoji MOACH put on this (user) message.
+  var reaction: String? = nil
   var category: String? = nil
   var edited: Bool = false
   var service: String = ""
@@ -140,6 +144,9 @@ struct DBMessage {
   var assocType: Int
   var itemType: Int
   var service: String = ""
+  /// Build 24: tapback target ("p:0/<guid>" or "bp:<guid>") and custom emoji.
+  var assocGuid: String = ""
+  var assocEmoji: String = ""
 }
 
 /// Build 22: task states that mean the task is over and must not show as an active orb.
