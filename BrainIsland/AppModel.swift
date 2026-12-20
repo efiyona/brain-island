@@ -164,6 +164,8 @@ final class AppModel: ObservableObject {
   let voice = VoiceRecorder()
   private var voiceBag: AnyCancellable?
   private var voiceKeyMonitor: Any?
+  private var autoPlayedKeys = Set<String>()
+  let launchedAt = Date()
   @Published var lastPingMs: Int? = nil
   @Published var pingInFlight = false
   @Published var recentChats: [ChatInfo] = []
@@ -421,6 +423,11 @@ final class AppModel: ObservableObject {
     }
     messages.append(IslandMessage(id: "r\(r.rowid)", protoId: "", kind: .other, fromMe: r.fromMe, type: "other",
                                   text: String(bare.prefix(300)), attachments: atts, status: .sent, date: r.date, rowid: r.rowid))
+    // Build 16: an unprefixed reply / attachment from MOACH also answers earlier outgoing messages.
+    if !r.fromMe {
+      markAnswered(before: r.date)
+      if !historical { autoPlayIncoming(atts, key: "r\(r.rowid)") }
+    }
   }
 
   private func ingestOwn(_ r: DBMessage, _ h: BIProtocol.Header, _ body: String) {
@@ -526,6 +533,8 @@ final class AppModel: ObservableObject {
     requestScrollToBottom()
     lastBrainForAtt = (m.id, r.date)
     claimHeld(for: m.id)
+    markAnswered(before: r.date)
+    if !historical { autoPlayIncoming(messages.first(where: { $0.id == m.id })?.attachments ?? atts, key: m.id, player: m.type == "player") }
     if !historical && h.type != "plain" {
       if m.malformed {
         malformedStreak += 1
@@ -1460,6 +1469,8 @@ final class AppModel: ObservableObject {
     m.category = BIProtocol.generalThread
     messages.append(m)
     touchThread(BIProtocol.generalThread, at: at, unread: false)
+    markAnswered(before: at)
+    if at > launchedAt { autoPlayIncoming(atts, key: m.id) }
     Log.d("\(atts.count) unmatched attachment(s) → כללי")
     return true
   }
@@ -1472,6 +1483,7 @@ final class AppModel: ObservableObject {
     let hit = heldAtts.filter { want.contains($0.att.name) }
     guard !hit.isEmpty else { return }
     messages[i].attachments += hit.map { $0.att }
+    if messages[i].date > launchedAt { autoPlayIncoming(hit.map { $0.att }, key: messages[i].id, player: messages[i].type == "player") }
     heldAtts.removeAll { h in hit.contains { $0.att.name == h.att.name } }
     Log.d("claimed \(hit.count) held attachment(s) for card \(messages[i].protoId)")
   }
@@ -1481,5 +1493,30 @@ final class AppModel: ObservableObject {
     let old = heldAtts
     heldAtts = []
     _ = fallbackHeld(old.map { $0.att }, at: old[0].date)
+  }
+}
+
+
+// MARK: Build 16 – stuck "ממתין" fix + auto-play of incoming voice messages
+extension AppModel {
+  /// Any inbound content from MOACH answers every earlier outgoing message that is still waiting for a reply,
+  /// even when MOACH replies with a different id (or no id / a bare attachment).
+  func markAnswered(before date: Date) {
+    for i in messages.indices where messages[i].kind == .user && !messages[i].demo
+      && [.sent, .delivered, .waiting, .timeout].contains(messages[i].status)
+      && (messages[i].sentAt ?? messages[i].date) <= date.addingTimeInterval(1) {
+      messages[i].status = .replied
+      messages[i].statusNote = nil
+    }
+  }
+
+  /// Plays a newly arrived voice message / audio attachment / audio player card once (never historical ones).
+  func autoPlayIncoming(_ atts: [Attachment], key: String, player: Bool = false) {
+    guard !autoPlayedKeys.contains(key) else { return }
+    guard let a = atts.first(where: { $0.isAudio && !$0.path.isEmpty && FileManager.default.fileExists(atPath: $0.path) }) else { return }
+    autoPlayedKeys.insert(key)
+    if VoicePlayback.shared.currentPath == a.path && VoicePlayback.shared.playing { return }
+    VoicePlayback.shared.toggle(a.url)
+    Log.info("auto-play voice \(a.name)\(player ? " (player card)" : "")")
   }
 }

@@ -365,7 +365,9 @@ struct PlayerWidget: View {
     VStack(alignment: .leading, spacing: 10) {
       if let t = c.str("title") { Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text) }
       if let ref {
-        if isAudio { AudioPlayerView(url: ref.url) } else { VideoBox(url: ref.url) }
+        if isAudio {
+          if ref.url.isFileURL { VoiceMessagePlayer(url: ref.url) } else { AudioPlayerView(url: ref.url) }
+        } else { VideoBox(url: ref.url) }
       } else {
         MetaText(text: "הקובץ עוד לא הגיע")
       }

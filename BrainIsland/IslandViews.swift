@@ -422,6 +422,7 @@ struct CollapsedPill: View {
     HStack(spacing: 8) {
       BrainGlyph(size: 24, model: model)
       Text(pend.isEmpty ? model.brainName : "ממתין…").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.text)
+      PillAudioControls()
       if model.updateAvailable { Circle().fill(Color.orange).frame(width: 6, height: 6).help("עדכון חדש זמין") }
       if model.protoUpdatePending { Circle().fill(St.timeout).frame(width: 6, height: 6).help("יש גרסת פרוטוקול חדשה – צריך לעדכן את " + model.brainName) }
       if !model.trayItems.isEmpty, pend.isEmpty {
@@ -973,6 +974,38 @@ struct SizeReporter: NSViewRepresentable {
     func report() {
       let s = bounds.size
       DispatchQueue.main.async { [weak self] in self?.onChange?(s) }
+    }
+  }
+}
+
+
+/// Build 16 – compact play/pause + level bars inside the small collapsed pill while a voice message is playing/paused.
+/// Static bars (no animation timer) → 0% extra CPU; hidden entirely when no track is active.
+struct PillAudioControls: View {
+  @ObservedObject private var pb = VoicePlayback.shared
+  var body: some View {
+    if pb.active {
+      HStack(spacing: 5) {
+        Button { pb.toggleCurrent() } label: {
+          Image(systemName: pb.playing ? "pause.fill" : "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 20, height: 20).background(Circle().fill(P.accent))
+        }
+        .buttonStyle(.plain)
+        .help(pb.playing ? "השהה הודעה קולית" : "המשך הודעה קולית")
+        HStack(alignment: .center, spacing: 1.5) {
+          ForEach(0..<4, id: \.self) { i in
+            Capsule().fill(pb.playing ? P.accent : P.sub.opacity(0.6))
+              .frame(width: 2, height: pb.playing ? [7, 13, 9, 12][i] : 4)
+          }
+        }
+        .frame(height: 14)
+        Button { pb.stop() } label: {
+          Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(P.sub).frame(width: 14, height: 14)
+        }
+        .buttonStyle(.plain)
+        .help("עצור וסגור")
+      }
+      .transition(.opacity)
     }
   }
 }

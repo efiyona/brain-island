@@ -11,6 +11,8 @@ final class VoicePlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
   @Published var playing = false
   @Published var time: TimeInterval = 0
   @Published var duration: TimeInterval = 0
+  /// True while a track is loaded and not finished (playing or paused) → small pill shows controls.
+  @Published var active = false
   private var player: AVAudioPlayer?
   private var timer: Timer?
   private var durations: [String: TimeInterval] = [:]
@@ -25,7 +27,7 @@ final class VoicePlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
   func toggle(_ url: URL) {
     if currentPath == url.path, let p = player {
       if p.isPlaying { p.pause(); playing = false; stopTimer() }
-      else { p.play(); playing = true; startTimer() }
+      else { if p.currentTime >= p.duration - 0.05 { p.currentTime = 0 }; p.play(); playing = true; active = true; startTimer() }
       return
     }
     stop()
@@ -38,6 +40,7 @@ final class VoicePlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
     time = 0
     p.play()
     playing = true
+    active = true
     startTimer()
   }
 
@@ -53,8 +56,15 @@ final class VoicePlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
     player?.stop()
     player = nil
     playing = false
+    active = false
     currentPath = nil
     time = 0
+  }
+
+  /// Pill button: pause if playing, resume if paused.
+  func toggleCurrent() {
+    guard let p = currentPath else { return }
+    toggle(URL(fileURLWithPath: p))
   }
 
   private func startTimer() {
@@ -73,6 +83,7 @@ final class VoicePlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
     Task { @MainActor in
       self.stopTimer()
       self.playing = false
+      self.active = false
       self.time = 0
       self.player?.currentTime = 0
     }
@@ -130,6 +141,5 @@ struct VoiceMessagePlayer: View {
     .padding(.horizontal, 8).padding(.vertical, 5)
     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(outgoing ? P.accentSoft : P.surface))
     .onAppear { total = pb.duration(of: url) }
-    .onDisappear { if isCurrent && isPlaying { pb.toggle(url) } }
   }
 }
