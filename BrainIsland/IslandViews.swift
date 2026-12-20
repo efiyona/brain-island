@@ -906,12 +906,43 @@ struct MessageRow: View {
   }
 }
 
+/// Build 21: compact task-context chip inside Efi's bubble (same look as the composer task banner).
+struct TaskContextChip: View {
+  @ObservedObject var model: AppModel
+  let id: String
+  let title: String
+  var task: IslandMessage? { model.messages.last { $0.kind == .brain && $0.type == "task" && $0.protoId == id } }
+  var color: Color {
+    switch (task?.payload?["state"]?.string ?? "active").lowercased() {
+    case "waiting-for-efi", "waiting_for_efi", "waiting": return St.timeout
+    case "stuck", "failed": return St.failed
+    case "done": return St.delivered
+    default: return P.accent
+    }
+  }
+  var body: some View {
+    HStack(spacing: 5) {
+      Image(systemName: TaskIcon.resolve(icon: task?.payload?["icon"]?.string, text: title))
+        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(color)
+        .frame(width: 17, height: 17).background(Circle().fill(color.opacity(0.16)))
+      Text("הקשר משימה").font(.system(size: 10, weight: .medium)).foregroundStyle(color)
+      Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(P.text).lineLimit(1)
+    }
+    .padding(.horizontal, 6).padding(.vertical, 3)
+    .background(RoundedRectangle(cornerRadius: 7).fill(color.opacity(0.08)))
+    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color.opacity(0.25), lineWidth: 1))
+  }
+}
+
 struct UserBubble: View {
   @ObservedObject var model: AppModel
   let msg: IslandMessage
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       VStack(alignment: .leading, spacing: 6) {
+        if let cid = msg.taskContextId {
+          TaskContextChip(model: model, id: cid, title: msg.taskContextTitle ?? "משימה")
+        }
         if !msg.text.isEmpty {
           Text(msg.text).font(.system(size: 13.5))
             .foregroundStyle(msg.status == .cancelled ? P.muted : P.text)

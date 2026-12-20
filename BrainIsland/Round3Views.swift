@@ -85,6 +85,7 @@ struct ClosedNote: View {
 extension AppModel {
   func handleEscape() {
     if replyTo != nil { replyTo = nil; return }
+    if replyTask != nil { replyTask = nil; return }
     if focusedBubble != nil { focusedBubble = nil; return }
     if threadScreen { withAnimation(islandSpring) { threadScreen = false; mainChat = true }; return }
     if !mainChat { showThreadList(); return }

@@ -92,6 +92,25 @@ enum BIProtocol {
     return body.isEmpty ? h : h + "\n" + body
   }
 
+  /// Build 21: first body line that marks a message written in a task context (task orb click).
+  static let taskContextPrefix = "[הקשר משימה: "
+  static func taskContextLine(title: String, id: String) -> String {
+    let t = title.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "]", with: ")")
+    return taskContextPrefix + t + " (#" + id + ")]"
+  }
+  /// Splits a leading "[הקשר משימה: <title> (#<id>)]" line off a body. Returns nil if there is none.
+  static func splitTaskContext(_ body: String) -> (title: String, id: String, rest: String)? {
+    guard body.hasPrefix(taskContextPrefix) else { return nil }
+    let nl = body.firstIndex(of: "\n")
+    let first = nl.map { String(body[..<$0]) } ?? body
+    guard first.hasSuffix(")]"), let r = first.range(of: " (#", options: .backwards) else { return nil }
+    let title = String(first[first.index(first.startIndex, offsetBy: taskContextPrefix.count)..<r.lowerBound])
+    let id = String(first[r.upperBound..<first.index(first.endIndex, offsetBy: -2)])
+    guard !id.isEmpty else { return nil }
+    let rest = nl.map { String(body[body.index(after: $0)...]) } ?? ""
+    return (title, id, rest)
+  }
+
   static func newId() -> String {
     let chars = Array("abcdefghjkmnpqrstuvwxyz23456789")
     return String((0..<4).map { _ in chars.randomElement()! })

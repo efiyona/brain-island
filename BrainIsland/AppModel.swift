@@ -442,7 +442,9 @@ final class AppModel: ObservableObject {
         if messages[i].rowid == nil { messages[i].rowid = r.rowid }
         applyRowStatus(i, delivered: r.delivered, error: r.error)
       } else {
-        let lines = body.components(separatedBy: "\n")
+        // Build 21: a leading task-context line becomes bubble metadata and is not shown as text.
+        let ctx = BIProtocol.splitTaskContext(body)
+        let lines = (ctx?.rest ?? body).components(separatedBy: "\n")
         let text = lines.filter { !$0.hasPrefix("📎 ") }.joined(separator: "\n")
         let names = lines.filter { $0.hasPrefix("📎 ") }.map { l -> String in
           let n = String(l.dropFirst(2))
@@ -451,6 +453,8 @@ final class AppModel: ObservableObject {
         }
         var m = IslandMessage(id: "r\(r.rowid)", protoId: h.id, kind: .user, fromMe: true, type: "msg", text: text, date: r.date, rowid: r.rowid)
         m.replyTo = h.re
+        m.taskContextId = ctx?.id
+        m.taskContextTitle = ctx?.title
         m.category = h.cat ?? BIProtocol.generalThread
         m.service = r.service
         m.attachments = names.map { Attachment(path: "", name: $0.trimmingCharacters(in: .whitespaces), mime: nil, bytes: 0) }
@@ -468,7 +472,11 @@ final class AppModel: ObservableObject {
     }
   }
 
-  private func ingestBrain(_ r: DBMessage, _ h: BIProtocol.Header, _ body: String, _ atts: [Attachment], historical: Bool) {
+  private func ingestBrain(_ r: DBMessage, _ header: BIProtocol.Header, _ body: String, _ atts: [Attachment], historical: Bool) {
+    var h = header
+    // Build 21: MOACH sometimes answers with the island's own text type "msg" instead of "plain".
+    // Treat it as a normal plain-text reply (no malformed warning, no malformed streak).
+    if h.type == "msg" { h.type = "plain" }
     switch h.type {
     case "ack": handleAck(h, body, historical: historical); return
     case "pong": handlePong(h); return
@@ -599,7 +607,7 @@ final class AppModel: ObservableObject {
       let body = parsed?.body ?? r.text.replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
       messages[i].text = body
       messages[i].edited = true
-      if let t = parsed?.header.type, t != "plain", let spec = WidgetRegistry.shared.spec(t),
+      if let t = parsed?.header.type, t != "plain", t != "msg", let spec = WidgetRegistry.shared.spec(t),
          body.count <= BIProtocol.maxCardChars, let j = JSON.parse(body), spec.validate(j) {
         messages[i].type = t; messages[i].payload = j; messages[i].malformed = false
       }
@@ -719,6 +727,13 @@ final class AppModel: ObservableObject {
     var m = IslandMessage(id: "l-" + UUID().uuidString, protoId: pid, kind: .user, fromMe: true, type: "msg", text: text)
     m.replyTo = re
     m.category = tid
+    if let task, !task.protoId.isEmpty {
+      // Build 21: the body says which task this is about, so MOACH sees the task title and id.
+      let title = taskTitle(task)
+      body = BIProtocol.taskContextLine(title: title, id: task.protoId) + (body.isEmpty ? "" : "\n" + body)
+      m.taskContextId = task.protoId
+      m.taskContextTitle = title
+    }
     replyTo = nil
     if task != nil { withAnimation(islandSpring) { replyTask = nil } }
     m.attachments = files.map { Attachment(local: $0) }
@@ -787,12 +802,18 @@ final class AppModel: ObservableObject {
     }
     let task = replyTask
     let pid = (task?.protoId.isEmpty == false) ? task!.protoId : BIProtocol.newId()
-    let body = BIProtocol.fileLine(url)
+    var body = BIProtocol.fileLine(url)
     let re = replyTo?.protoId
     let tid = task != nil ? threadOf(task!) : (mainChat ? BIProtocol.generalThread : activeThread)
     var m = IslandMessage(id: "l-" + UUID().uuidString, protoId: pid, kind: .user, fromMe: true, type: "msg", text: "")
     m.replyTo = re
     m.category = tid
+    if let task, !task.protoId.isEmpty {
+      let title = taskTitle(task)
+      body = BIProtocol.taskContextLine(title: title, id: task.protoId) + "\n" + body
+      m.taskContextId = task.protoId
+      m.taskContextTitle = title
+    }
     replyTo = nil
     if task != nil { withAnimation(islandSpring) { replyTask = nil } }
     m.attachments = [Attachment(local: url)]
@@ -936,9 +957,11 @@ final class AppModel: ObservableObject {
     let local = m.attachments.filter { !$0.path.isEmpty && FileManager.default.fileExists(atPath: $0.path) }.map { $0.url }
     var body = m.text
     if !local.isEmpty { body += (body.isEmpty ? "" : "\n") + "📎 " + local.map { $0.lastPathComponent }.joined(separator: ", ") }
+    if let cid = m.taskContextId { body = BIProtocol.taskContextLine(title: m.taskContextTitle ?? "משימה", id: cid) + (body.isEmpty ? "" : "\n" + body) }
     setStatus(m.id, .queued, note: nil)
     if let i = messages.firstIndex(where: { $0.id == m.id }) { messages[i].sentAt = nil }
-    enqueue(OutItem(key: m.protoId, msgId: m.id, fullText: BIProtocol.build(id: m.protoId, type: "msg", body: body), files: local, notBefore: Date(), label: "msg"))
+    let cat = m.category ?? BIProtocol.generalThread
+    enqueue(OutItem(key: m.protoId, msgId: m.id, fullText: BIProtocol.build(id: m.protoId, type: "msg", re: m.replyTo, cat: cat == BIProtocol.generalThread ? nil : cat, body: body), files: local, notBefore: Date(), label: "msg"))
     Log.info("resend id=\(m.protoId)")
   }
 
@@ -1226,6 +1249,11 @@ final class AppModel: ObservableObject {
     withAnimation(islandSpring) { replyTask = task }
     openIslandForCompose()
     Log.info("task orb click -> task context id=\(task.protoId) thread=\(threadOf(task))")
+  }
+
+  func taskTitle(_ t: IslandMessage) -> String {
+    let p = t.payload ?? .object([:])
+    return p["title"]?.string ?? p["name"]?.string ?? "משימה"
   }
 
   func clearTaskContext() {

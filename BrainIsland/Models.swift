@@ -47,6 +47,9 @@ struct IslandMessage: Identifiable, Equatable {
   var malformed: Bool = false
   var sentAt: Date? = nil
   var replyTo: String? = nil
+  /// Build 21: task context (task orb click) this message was written about.
+  var taskContextId: String? = nil
+  var taskContextTitle: String? = nil
   var category: String? = nil
   var edited: Bool = false
   var service: String = ""
